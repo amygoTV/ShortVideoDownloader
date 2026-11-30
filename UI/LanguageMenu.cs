@@ -301,7 +301,18 @@ namespace VideoDownloader.UI
             _popupOpen = false;
             if (p != null && !p.IsDisposed)
             {
-                try { p.Close(); } catch { /* 弹层可能正在销毁 */ }
+                try
+                {
+                    // 关键：先 Hide 再 Close。
+                    // Form.Close() 走 PostMessage(WM_CLOSE)，异步生效；
+                    // 若只 Close 不 Hide，弹层在真正销毁前仍然可见、仍能接收点击 ——
+                    // 快速连续点击时，下一次点击会落到「上一个尚未销毁的弹层」上，
+                    // 导致选择回调丢失或语言切换错乱（实测 Release 版偶发复现）。
+                    // Hide 是同步的，能立刻让弹层在视觉与命中上失效。
+                    p.Hide();
+                    p.Close();
+                }
+                catch { /* 弹层可能正在销毁 */ }
             }
             Invalidate();
         }

@@ -416,7 +416,14 @@ namespace VideoDownloader.UI
             var p = _popup;
             if (p != null && !p.IsDisposed)
             {
-                try { p.Close(); } catch { /* 弹层可能正在销毁 */ }
+                try
+                {
+                    // 先 Hide 再 Close：Close() 是异步的，只 Close 不 Hide 时
+                    // 弹层在真正销毁前仍会拦截下一次点击。
+                    p.Hide();
+                    p.Close();
+                }
+                catch { /* 弹层可能正在销毁 */ }
             }
             Invalidate();
         }
