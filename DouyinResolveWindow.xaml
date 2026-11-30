@@ -1,0 +1,63 @@
+<Window x:Class="VideoDownloader.DouyinResolveWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="解析抖音视频" Height="680" Width="960"
+        WindowStartupLocation="CenterOwner"
+        FontFamily="Microsoft YaHei UI" FontSize="13"
+        Background="#F3F5F9"
+        Loaded="Window_Loaded"
+        Closing="Window_Closing">
+    <Window.Resources>
+        <Style x:Key="BaseButton" TargetType="Button">
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="#2F6FED"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="#E8EDF6"/>
+            <Setter Property="Foreground" Value="#24344F"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Border Background="White" CornerRadius="8" Padding="12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="程序用内置浏览器打开视频页，读取页面自己请求到的无水印播放地址。如果提示登录，就在这个窗口里登录后点“重试失败”。"
+                               Foreground="#4A5568" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="StatusText" Text="正在启动内置浏览器..." Margin="0,6,0,0"
+                               Foreground="#2F6FED" TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RetryButton" Style="{StaticResource Ghost}" Content="重试失败"
+                            Click="Retry_Click" IsEnabled="False"/>
+                    <Button x:Name="CloseButton" Style="{StaticResource Primary}" Content="完成"
+                            Click="Close_Click" IsEnabled="False"/>
+                    <Button x:Name="CancelButton" Style="{StaticResource Ghost}" Content="取消"
+                            Click="Cancel_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1" Background="White" CornerRadius="8" Margin="0,10,0,0" ClipToBounds="True">
+            <wv2:WebView2 x:Name="Browser"/>
+        </Border>
+    </Grid>
+</Window>

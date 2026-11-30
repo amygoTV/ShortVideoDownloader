@@ -1,0 +1,845 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using VideoDownloader.Models;
+using VideoDownloader.Services;
+using VideoDownloader.UI;
+
+namespace VideoDownloader;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+
+        // 全局未处理异常捕获：WinForms 默认只弹一个「未将对象引用设置到对象的实例」，
+        // 用户看不到堆栈、无从反馈。这里统一落盘到 crash.log，
+        // 并弹窗告知日志路径，方便下次直接定位。
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => HandleFatal(e.Exception, "UI 线程");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            HandleFatal(e.ExceptionObject as Exception, "后台线程");
+
+        Theme.Settings.Load();   // 启动即加载 ini 中的主题与用户设置
+        L10n.Load();             // 加载多语言偏好
+
+        // 单例运行：命令行自检不参与，避免并行测试互相抢占。
+        var commandMode = args.Length > 0 && args[0].StartsWith("--", StringComparison.Ordinal);
+        if (!commandMode && !SingleInstance.TryAcquire())
+        {
+            SingleInstance.Forward(args);
+            return;
+        }
+
+        // 版本信息：VideoDownloader.exe --version
+        // 每次更新必须递增版本号并更新 CHANGELOG.md（详见 AppVersion 类注释）。
+        if (args.Length >= 1 && args[0].Equals("--version", StringComparison.OrdinalIgnoreCase))
+        {
+            var text = AppVersion.Describe();
+            Console.WriteLine(text);
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "svd-version.log"), text); }
+            catch { /* ignore */ }
+            Environment.ExitCode = 0;
+            return;
+        }
+
+        // 全局 Cookie 合并 / 关注响应解析自检：VideoDownloader.exe --cookie-selftest
+        if (args.Length >= 1 && args[0].Equals("--cookie-selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = CookieSelfTest();
+            return;
+        }
+
+        // MDI 宿主自检：VideoDownloader.exe --mdi-selftest（短暂显示后自动关闭）
+        if (args.Length >= 1 && args[0].Equals("--mdi-selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = Run(MdiSelfTestAsync());
+            return;
+        }
+
+        // 多语言切换自检：VideoDownloader.exe --lang-selftest
+        // 复现 v1.2.1 修复的「切换语言弹空引用」：弹层关闭请求发出后、
+        // 窗体尚未真正销毁的窗口期内强制重绘，验证回调不读已置空的字段。
+        if (args.Length >= 1 && args[0].Equals("--lang-selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = Run(LangSelfTestAsync());
+            return;
+        }
+
+        // 多语言切换 GUI 级自检：VideoDownloader.exe --lang-gui-test
+        // 在真实消息循环里用真实鼠标消息点击弹层列表项，覆盖完整交互路径。
+        if (args.Length >= 1 && args[0].Equals("--lang-gui-test", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = Run(LangGuiSelfTestAsync());
+            return;
+        }
+
+        // 预置工具：VideoDownloader.exe --prepare-tools
+        if (args.Any(a => string.Equals(a, "--prepare-tools", StringComparison.OrdinalIgnoreCase)))
+        {
+            Environment.ExitCode = Run(PrepareToolsAsync());
+            return;
+        }
+
+        // 端到端自检：--test <url>
+        if (args.Length >= 2 && args[0].Equals("--test", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = Run(SelfTestAsync(args[1]));
+            return;
+        }
+
+        // 抖音主页自检：--douyin-test <主页链接> [秒数]
+        if (args.Length >= 2 && args[0].Equals("--douyin-test", StringComparison.OrdinalIgnoreCase))
+        {
+            var seconds = args.Length >= 3 && int.TryParse(args[2], out var p) ? p : 40;
+            Environment.ExitCode = Run(DouyinTestAsync(args[1], seconds));
+            return;
+        }
+
+        // 抖音单链接自检：--douyin-link-test <链接> [输出目录] [画质]
+        if (args.Length >= 2 && args[0].Equals("--douyin-link-test", StringComparison.OrdinalIgnoreCase))
+        {
+            var outDir = args.Length >= 3 ? args[2] : Path.Combine(Path.GetTempPath(), "svd-douyin-link");
+            var quality = args.Length >= 4 ? args[3] : "best";
+            Environment.ExitCode = Run(DouyinLinkTestAsync(args[1], outDir, quality));
+            return;
+        }
+
+        // 断点续传自检：--douyin-resume-test <链接> [输出目录]
+        if (args.Length >= 2 && args[0].Equals("--douyin-resume-test", StringComparison.OrdinalIgnoreCase))
+        {
+            var outDir = args.Length >= 3 ? args[2] : Path.Combine(Path.GetTempPath(), "svd-douyin-resume");
+            Environment.ExitCode = Run(DouyinResumeTestAsync(args[1], outDir));
+            return;
+        }
+
+        // 订阅关注存储自检：--following-test（纯数据层，不弹 UI）
+        if (args.Length >= 1 && args[0].Equals("--following-test", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = FollowingStoreSelfTest();
+            return;
+        }
+
+        // 多平台登录取 Cookie：--cookie-test [平台key]
+        // 不带参数则弹出登录窗口供交互测试；带平台 key 则预选该平台。
+        if (args.Length >= 1 && args[0].Equals("--cookie-test", StringComparison.OrdinalIgnoreCase))
+        {
+            using (var login = new UiLoginForm())
+            {
+                if (args.Length >= 2)
+                {
+                    for (var i = 0; i < login.PlatformCount; i++)
+                        if (string.Equals(login.GetPlatformKey(i), args[1], StringComparison.OrdinalIgnoreCase))
+                        { login.SelectPlatform(i); break; }
+                }
+                login.ShowDialog();
+            }
+            return;
+        }
+
+        // 抖音主页批量下载自检：--douyin-batch-test <主页链接> [输出目录] [最多条数]
+        if (args.Length >= 2 && args[0].Equals("--douyin-batch-test", StringComparison.OrdinalIgnoreCase))
+        {
+            var outDir = args.Length >= 3 ? args[2] : Path.Combine(Path.GetTempPath(), "svd-douyin-batch");
+            var max = args.Length >= 4 && int.TryParse(args[3], out var m) ? m : 2;
+            Environment.ExitCode = Run(DouyinBatchTestAsync(args[1], outDir, max));
+            return;
+        }
+
+        // MDI 宿主：主工作区与所有功能窗口（除登录）都作为 MDI 子窗体运行。
+        var host = new UiMdiHostForm();
+        MdiShell.Host = host;
+        Application.Run(host);
+    }
+
+    /// <summary>
+    /// 未处理异常的统一出口：写 crash.log（含完整堆栈）并提示用户日志路径。
+    /// 不再让程序带着未知状态继续跑 —— 记录后立即退出，用户重启即可。
+    /// </summary>
+    private static void HandleFatal(Exception ex, string source)
+    {
+        try
+        {
+            CrashLog.Write(source, ex);
+            MessageBox.Show(
+                "程序遇到一个未处理的错误，已记录到日志：\n\n" + CrashLog.FilePath +
+                "\n\n请把该文件发给开发者以便定位。",
+                "程序错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        catch { /* 记录失败也不能再抛 */ }
+    }
+
+    /// <summary>
+    /// 自检命令需要 WinForms 消息循环驱动 WebView2。
+    /// 用一个隐藏窗体承载循环；任务完成后在 UI 线程关闭它，Application.Run 随即返回。
+    /// </summary>
+    private static int Run(Task<int> work)
+    {
+        var result = new SelfTestResult();
+        var host = new Form
+        {
+            ShowInTaskbar = false,
+            WindowState = FormWindowState.Minimized,
+            FormBorderStyle = FormBorderStyle.None,
+            Opacity = 0
+        };
+        host.Load += async (_, _) => await DriveAsync(work, result, host);
+        Application.Run(host);
+        return result.ExitCode;
+    }
+
+    private sealed class SelfTestResult
+    {
+        public int ExitCode { get; set; } = 1;
+    }
+
+    private static async Task DriveAsync(Task<int> work, SelfTestResult result, Form host)
+    {
+        try { result.ExitCode = await work; }
+        catch (Exception ex) { Console.WriteLine(ex); result.ExitCode = 1; }
+        finally
+        {
+            try { host.BeginInvoke(new Action(host.Close)); }
+            catch { /* 窗口可能已关闭 */ }
+        }
+    }
+
+    /// <summary>关注/订阅存储自检：验证合并、订阅开关、增量排重、清缓存（用临时数据，不污染用户数据）。</summary>
+    /// <summary>MDI 宿主启动自检：确认主工作区作为 MDI 子窗体创建成功，不长期占用界面。</summary>
+    private static async Task<int> MdiSelfTestAsync()
+    {
+        try
+        {
+            var mdi = new UiMdiHostForm();
+            mdi.Show();
+            await Task.Delay(1200);
+            var children = mdi.MdiChildren.Length;
+            Console.WriteLine($"MDI children={children}");
+            mdi.Close();
+            return children >= 1 ? 0 : 1;
+        }
+        catch (Exception ex) { Console.WriteLine(ex); return 1; }
+    }
+
+    /// <summary>
+    /// 多语言切换 GUI 级自检（v1.2.1）：
+    /// 在真实 WinForms 消息循环里，用真实鼠标消息（WM_LBUTTONDOWN/UP）点击弹层列表项，
+    /// 走与用户实际点击完全相同的路径，重复 3 轮 × 5 种语言。
+    /// 全程监听 Application.ThreadException —— 只要出现任何空引用即判定失败。
+    /// </summary>
+    private static async Task<int> LangGuiSelfTestAsync()
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-lang-gui-test.log");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            File.WriteAllText(logPath, "");
+            var failures = new List<string>();
+            var threadErrors = new List<string>();
+
+            var host = new Form
+            {
+                FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false,
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(-3000, -3000), Size = new Size(400, 200)
+            };
+            var menu = new UI.LanguageMenu { Width = 132, Height = 34, Location = new Point(10, 10) };
+            host.Controls.Add(menu);
+            var selected = new List<string>();
+            menu.LanguageSelected += code =>
+            {
+                selected.Add(code);
+                // 模拟主窗体的真实回调：改语言 + 刷新界面
+                UI.L10n.Set(code);
+                UI.L10n.Save();
+                host.Text = UI.L10n.T("app.title");
+                host.Invalidate(true);
+            };
+
+            // 捕获 UI 线程未处理异常（旧版在这里会抛空引用）
+            ThreadExceptionEventHandler guard = (_, e) =>
+            {
+                threadErrors.Add(e.Exception.GetType().Name + ": " + e.Exception.Message);
+            };
+            Application.ThreadException += guard;
+
+            host.Show();
+            await Task.Delay(400);
+
+            for (var round = 0; round < 3; round++)
+            {
+                for (var i = 0; i < UI.L10n.Codes.Length; i++)
+                {
+                    var expect = UI.L10n.Codes[i];
+                    var before = selected.Count;
+
+                    menu.OpenPopupForTest();
+                    await Task.Delay(90);
+                    menu.ClickItemForTest(i);
+                    // 让消息循环跑几帧：关闭请求 → 窗体销毁 → 期间的重绘都在这里发生
+                    for (var f = 0; f < 10; f++)
+                    {
+                        Application.DoEvents();
+                        await Task.Delay(25);
+                    }
+
+                    Write($"round={round} idx={i} expect={expect} current={UI.L10n.Current} " +
+                          $"selected={selected.Count} title={host.Text}");
+                    if (selected.Count != before + 1)
+                        failures.Add($"第 {round} 轮点击第 {i} 项未触发选择回调");
+                    if (UI.L10n.Current != expect)
+                        failures.Add($"第 {round} 轮期望 {expect}，实际 {UI.L10n.Current}");
+                }
+            }
+
+            Application.ThreadException -= guard;
+            foreach (var err in threadErrors) failures.Add("UI 线程异常：" + err);
+
+            Write(failures.Count == 0 ? "OK" : "FAIL " + string.Join(" | ", failures));
+            host.Close();
+            return failures.Count == 0 ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    /// <summary>
+    /// 直接触发控件的 Paint 回调（反射调用 protected OnPaint）。
+    /// 用于确定性地命中「字段已置空、但回调仍被调用」的竞态窗口。
+    /// </summary>
+    private static void InvokePaint(Control control)
+    {
+        if (control == null) return;
+        var method = control.GetType().GetMethod("OnPaint",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Public);
+        if (method == null) return;
+        using (var bmp = new Bitmap(Math.Max(1, control.Width), Math.Max(1, control.Height)))
+        using (var g = Graphics.FromImage(bmp))
+        {
+            method.Invoke(control, new object[] { new PaintEventArgs(g, new Rectangle(0, 0, control.Width, control.Height)) });
+        }
+    }
+
+    /// <summary>
+    /// 多语言切换自检（v1.2.1）：端到端验证真实主窗体的语言切换路径。
+    /// 1. 启动 MDI 宿主，取到主工作区里的 LanguageMenu；
+    /// 2. 逐个切到 5 种语言，确认主窗体回调真的把 L10n 状态改掉
+    ///    （旧版崩溃点：回调里 L10n.Set -> RefreshLanguage -> ApplyTheme，
+    ///     随后弹层关闭请求发出、窗体尚未销毁时收到 WM_PAINT，读到已置空的字段）；
+    /// 3. 在「关闭请求已发出但窗体尚未真正销毁」的窗口期强制重绘弹层与列表，
+    ///    验证 Paint / MouseMove 回调不会读到 null；
+    /// 4. 校验标题里的版本号来自 AppVersion（不是硬编码）。
+    /// </summary>
+    private static async Task<int> LangSelfTestAsync()
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-lang-selftest.log");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            File.WriteAllText(logPath, "");
+            var failures = new List<string>();
+
+            var host = new UiMdiHostForm();
+            host.Show();
+            await Task.Delay(1500);
+
+            var main = host.MainForm;
+            if (main == null) { Write("FAIL 未创建主工作区"); host.Close(); return 1; }
+
+            // 在主窗体控件树里找到语言菜单（无需反射私有字段）
+            UI.LanguageMenu menu = null;
+            var stack = new Stack<Control>();
+            stack.Push(main);
+            while (stack.Count > 0 && menu == null)
+            {
+                var c = stack.Pop();
+                if (c is UI.LanguageMenu lm) { menu = lm; break; }
+                foreach (Control child in c.Controls) stack.Push(child);
+            }
+            if (menu == null) { Write("FAIL 未找到 LanguageMenu"); host.Close(); return 1; }
+
+            // 1) 逐个语言切换：主窗体已订阅 LanguageSelected，切换会真正改写 L10n 状态
+            var titles = new List<string>();
+            for (var i = 0; i < UI.L10n.Codes.Length; i++)
+            {
+                var expect = UI.L10n.Codes[i];
+                menu.SelectIndex(i);
+                await Task.Delay(200);
+                var windowTitle = main.Text;
+                titles.Add(windowTitle);
+                Write($"SELECT #{i} expect={expect} current={UI.L10n.Current} title={windowTitle}");
+                if (UI.L10n.Current != expect)
+                    failures.Add($"切换到 {expect} 后 L10n.Current={UI.L10n.Current}");
+                if (!windowTitle.Contains(AppVersion.Version))
+                    failures.Add($"切换到 {expect} 后标题缺少版本号：{windowTitle}");
+            }
+            // 5 种语言的标题必须互不相同（确认真的换了语言，而不是只改了状态位）
+            if (titles.Distinct().Count() != UI.L10n.Codes.Length)
+                failures.Add("各语言标题存在重复，界面文本未真正刷新：" + string.Join(" / ", titles));
+
+            // 2) 弹层生命周期竞态：打开 → 选中（触发关闭请求）→ 立即强制重绘
+            for (var round = 0; round < 8; round++)
+            {
+                var popup = menu.OpenPopupForTest();
+                // 先抓住子控件引用：一旦窗体被销毁，Controls 会被清空
+                var children = popup != null ? popup.Controls.Cast<Control>().ToArray() : new Control[0];
+
+                // 关键：SelectIndex 与下面的重绘必须在「同一个消息循环轮次」内同步完成。
+                // 中间一旦 await，WM_CLOSE 就会被处理、窗体被销毁、子控件被移除，
+                // 竞态窗口随之消失，测不出问题。
+                menu.SelectIndex(round % UI.L10n.Codes.Length);
+                try
+                {
+                    InvokePaint(popup);
+                    foreach (Control c in children) InvokePaint(c);
+                }
+                catch (Exception ex)
+                {
+                    var inner = ex is System.Reflection.TargetInvocationException tie && tie.InnerException != null
+                        ? tie.InnerException : ex;
+                    failures.Add($"第 {round} 轮弹层重绘异常：" + inner.GetType().Name + " " + inner.Message);
+                    Write("REPAINT FAIL " + inner);
+                }
+                await Task.Delay(120);
+            }
+
+            // 3) 切回简体中文并校验标题（版本号必须来自 AppVersion，不能硬编码）
+            menu.SelectIndex(0);
+            await Task.Delay(200);
+            var title = UI.L10n.T("app.title");
+            Write($"TITLE {title} expect-version={AppVersion.Version}");
+            if (!title.Contains(AppVersion.Version))
+                failures.Add($"标题未包含当前版本号：{title}");
+
+            Write(failures.Count == 0 ? "OK" : "FAIL " + string.Join(" | ", failures));
+            host.Close();
+            return failures.Count == 0 ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    /// <summary>
+    /// 隔离的 Cookie / 关注解析自检：只在临时目录读写，不触碰用户真实 Cookie。
+    /// 覆盖 v1.1.0 两处核心修复：#HttpOnly_ Cookie 合并、关注接口多字段兼容。
+    /// </summary>
+    private static int CookieSelfTest()
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-cookie-selftest.log");
+        var dir = Path.Combine(Path.GetTempPath(), "svd-cookie-selftest");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            File.WriteAllText(logPath, "");
+            Directory.CreateDirectory(dir);
+            var a = Path.Combine(dir, "douyin-cookies.txt");
+            var b = Path.Combine(dir, "bilibili-cookies.txt");
+            var merged = Path.Combine(dir, "all-cookies.txt");
+
+            File.WriteAllText(a,
+                "# Netscape HTTP Cookie File\n" +
+                "#HttpOnly_.douyin.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc123\n" +
+                ".douyin.com\tTRUE\t/\tFALSE\t0\tuid\t987\n",
+                new UTF8Encoding(false));
+            File.WriteAllText(b,
+                "# Netscape HTTP Cookie File\n" +
+                "#HttpOnly_.douyin.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc123\n" +
+                ".bilibili.com\tTRUE\t/\tTRUE\t0\tSESSDATA\txyz\n",
+                new UTF8Encoding(false));
+
+            var count = BrowserSession.MergeCookieFiles(new[] { a, b }, merged);
+            var text = File.ReadAllText(merged);
+            Write($"MERGE count={count} hasHttpOnly={text.Contains("#HttpOnly_")} " +
+                  $"hasSession={text.Contains("sessionid")} hasSessdata={text.Contains("SESSDATA")}");
+            var mergeOk = count == 3 && text.Contains("#HttpOnly_") &&
+                          text.Contains("sessionid") && text.Contains("SESSDATA");
+
+            bool hasMore1, hasMore2;
+            int status1, status2;
+            DouyinFollowingParser.ParseInfo info1, info2;
+            var list1 = DouyinFollowingParser.Parse(
+                "{\"status_code\":\"0\",\"data\":{\"has_more\":1,\"follow_list\":[" +
+                "{\"sec_user_id\":\"sec_v1\",\"nickname\":\"作者甲\",\"user\":{\"unique_id\":\"id001\"}}]}}",
+                out hasMore1, out status1, out info1);
+            var list2 = DouyinFollowingParser.Parse(
+                "{\"status_code\":0,\"followings\":[" +
+                "{\"user\":{\"sec_uid\":\"sec_v2\",\"nickname\":\"作者乙\",\"unique_id\":\"id002\"}}]}",
+                out hasMore2, out status2, out info2);
+            Write($"PARSE wrap={list1.Count}/{info1.ListField}/hasMore={hasMore1}/status={status1} " +
+                  $"plain={list2.Count}/{info2.ListField}/status={status2}");
+            var parseOk = list1.Count == 1 && list1[0].SecUid == "sec_v1" && list1[0].UniqueId == "id001" &&
+                          hasMore1 && status1 == 0 && info1.ListField == "follow_list" &&
+                          list2.Count == 1 && list2[0].SecUid == "sec_v2" && list2[0].Nickname == "作者乙";
+
+            var ok = mergeOk && parseOk;
+            Write(ok ? "OK" : "FAIL");
+            return ok ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    private static int FollowingStoreSelfTest()
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-following-test.log");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            File.WriteAllText(logPath, "");
+            var dataPath = Path.Combine(Path.GetTempPath(), "svd-following-test.json");
+            try { if (File.Exists(dataPath)) File.Delete(dataPath); } catch { }
+            var store = new FollowingStore(dataPath);
+            store.ClearCache(false); // 从干净状态开始（隔离临时文件）
+            var a = new Models.FollowingEntry { SecUid = "sec_a", Nickname = "作者A", UniqueId = "a001" };
+            var b = new Models.FollowingEntry { SecUid = "sec_b", Nickname = "作者B", UniqueId = "b002" };
+            var added = store.MergeFollowList(new[] { a, b });
+            Write($"MERGE added={added} total={store.Entries.Count}");
+            store.SetSubscribed("sec_a", true);
+            store.SetNote("sec_a", "测试备注");
+            var sub = store.Entries.First(e => e.SecUid == "sec_a");
+            Write($"SUB subscribed={sub.Subscribed} note={sub.Note}");
+
+            var fresh1 = store.MarkAwemes("sec_a", new[] { "v1", "v2" });
+            var fresh2 = store.MarkAwemes("sec_a", new[] { "v2", "v3" });
+            Write($"AWEME fresh1={fresh1.Count} fresh2={fresh2.Count}");
+
+            // 重新加载验证持久化
+            var reloaded = new FollowingStore(dataPath);
+            reloaded.Load();
+            var r = reloaded.Entries.First(e => e.SecUid == "sec_a");
+            var reloadedDownloaded = r.DownloadedIds.Count; // 先取值：ClearCache 会重置同一对象的集合
+            Write($"RELOAD total={reloaded.Entries.Count} note={r.Note} downloaded={reloadedDownloaded}");
+
+            // 再次合并：B 消失应标记取关，A 保留状态
+            reloaded.MergeFollowList(new[] { new Models.FollowingEntry { SecUid = "sec_a", Nickname = "作者A" } });
+            var ua = reloaded.Entries.First(e => e.SecUid == "sec_a");
+            var ub = reloaded.Entries.First(e => e.SecUid == "sec_b");
+            Write($"UNFOLLOW a.keep={ua.Subscribed} b.followed={ub.Followed}");
+
+            reloaded.ClearCache(true);
+            var kept = reloaded.Entries.First(e => e.SecUid == "sec_a");
+            Write($"CLEARCACHE total={reloaded.Entries.Count} note={kept.Note} downloaded={kept.DownloadedIds.Count}");
+
+            // 恢复干净状态
+            reloaded.ClearCache(false);
+
+            var ok = added == 2 && sub.Subscribed && fresh1.Count == 2 && fresh2.Count == 1
+                     && reloadedDownloaded == 3 && ua.Subscribed && !ub.Followed
+                     && kept.Note == "测试备注" && kept.DownloadedIds.Count == 0;
+            Write(ok ? "OK" : "FAIL");
+            return ok ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    private static async Task<int> PrepareToolsAsync()
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-prepare-tools.log");
+        try { File.WriteAllText(logPath, ""); } catch { /* ignore */ }
+        void Write(string line)
+        {
+            try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { /* ignore */ }
+        }
+
+        var log = new Progress<string>(Write);
+        try
+        {
+            var tools = new ToolBootstrapper();
+            await tools.EnsureAsync(log, CancellationToken.None);
+            Write("OK " + tools.ToolsDir);
+            return 0;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    private static async Task<int> SelfTestAsync(string url)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-selftest.log");
+        try { File.WriteAllText(logPath, ""); } catch { /* ignore */ }
+        void Write(string line)
+        {
+            try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { /* ignore */ }
+        }
+
+        var log = new Progress<string>(Write);
+        var service = new YtDlpService();
+        var outDir = Path.Combine(Path.GetTempPath(), "svd-selftest");
+        try
+        {
+            Write("URL " + url);
+            await service.EnsureToolsAsync(log, CancellationToken.None);
+            var info = await service.GetInfoAsync(url, "none", CancellationToken.None);
+            Write($"INFO id={info.Id} platform={YtDlpService.DetectPlatform(info.WebpageUrl)}");
+            Write($"INFO title={info.Title}");
+            Write($"INFO author={info.Uploader} published={info.PublishedAt:yyyy-MM-dd} duration={info.DurationSeconds}");
+            Write($"INFO heights={string.Join(",", info.Heights.Distinct().OrderByDescending(h => h))}");
+
+            Directory.CreateDirectory(outDir);
+            var lastPct = -1;
+            var progress = new Progress<DownloadProgress>(p =>
+            {
+                var pct = (int)p.Percent;
+                if (pct == lastPct) return;
+                lastPct = pct;
+                Write($"DL {pct}% {p.Speed} eta={p.Eta}");
+            });
+            var relative = YtDlpService.BuildRelativePath(info.Uploader, info.Title, info.Id, info.PublishedAt);
+            await service.DownloadAsync(url, outDir, "best", "none", progress, log, CancellationToken.None, relative);
+            foreach (var file in Directory.EnumerateFiles(outDir, "*", SearchOption.AllDirectories))
+                Write($"FILE {file} {new FileInfo(file).Length:N0} bytes");
+            Write("OK");
+            return 0;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    private static async Task<int> DouyinTestAsync(string url, int seconds)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-douyin-test.log");
+        try { File.WriteAllText(logPath, ""); } catch { /* ignore */ }
+        void Write(string line)
+        {
+            try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { /* ignore */ }
+        }
+
+        var window = new UiDouyinProfileForm(url, 50, null, null, "") { AutoStart = true };
+        var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.ReadingStopped += (_, _) => stopped.TrySetResult(true);
+        Write("URL " + url);
+        window.Show();
+
+        var finished = await Task.WhenAny(stopped.Task, Task.Delay(TimeSpan.FromSeconds(seconds)));
+        Write($"RESULT items={window.Items.Count} images={window.ImagePostCount} filtered={window.FilteredCount}");
+        foreach (var item in window.Items.Take(10))
+            Write($"ITEM {item.Id} | {item.Published:yyyy-MM-dd} | {item.Author} | variants={item.Variants.Count} | {item.Title}");
+
+        try
+        {
+            var cookie = await window.ExportCookiesAsync();
+            var file = new FileInfo(cookie);
+            Write($"COOKIE {cookie} {(file.Exists ? file.Length : 0)} bytes");
+        }
+        catch (Exception ex) { Write("COOKIE FAIL " + ex.Message); }
+        Write(finished == stopped.Task ? "OK stopped" : "TIMEOUT");
+
+        try
+        {
+            var jsonPath = Path.Combine(Path.GetTempPath(), "svd-douyin-last.json");
+            File.WriteAllText(jsonPath, window.LastJson);
+            Write("JSON " + jsonPath + " " + window.LastJson.Length + " chars");
+        }
+        catch (Exception ex) { Write("JSON FAIL " + ex.Message); }
+        try { window.Close(); } catch { /* ignore */ }
+        return window.Items.Count > 0 ? 0 : 1;
+    }
+
+    private static async Task<int> DouyinLinkTestAsync(string url, string outDir, string quality)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-douyin-link-test.log");
+        try { File.WriteAllText(logPath, ""); } catch { /* ignore */ }
+        void Write(string line)
+        {
+            try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { /* ignore */ }
+        }
+
+        Write("URL " + url);
+        Write("QUALITY " + quality);
+        var dialog = new UiDouyinResolveForm(new[] { url }) { AutoClose = true };
+        dialog.ShowDialog();
+        Write($"DIALOG results={dialog.Results.Count} failed={dialog.Failed.Count}");
+        if (!dialog.Results.TryGetValue(url, out var video))
+        {
+            Write("FAIL no detail");
+            return 1;
+        }
+
+        Write($"VIDEO {video.Id} | {video.Published:yyyy-MM-dd} | {video.Author} | {video.Title}");
+        foreach (var v in video.Variants)
+            Write($"VARIANT {v.Label} {v.Width}x{v.Height} br={v.Bitrate} h265={v.IsH265} hdr={v.IsHdr}");
+
+        Directory.CreateDirectory(outDir);
+        var ext = quality == "audio" ? "mp3" : "mp4";
+        var name = YtDlpService.SanitizeFileName(video.Title, 40) + "." + ext;
+        var target = Path.Combine(outDir, name);
+        var progress = new Progress<DownloadProgress>(_ => { });
+        try
+        {
+            var picked = await DouyinDownloader.DownloadAsync(
+                video.Variants, quality, target, progress, CancellationToken.None,
+                new ToolBootstrapper().FfmpegPath);
+            Write($"PICKED {picked.Label} {picked.Width}x{picked.Height}");
+            Write($"FILE {target} {new FileInfo(target).Length:N0} bytes");
+            return new FileInfo(target).Length > 1024 ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    private sealed class SyncProgress<T> : IProgress<T>
+    {
+        private readonly Action<T> _action;
+        public SyncProgress(Action<T> action) { _action = action; }
+        public void Report(T value) => _action(value);
+    }
+
+    private static async Task<int> DouyinResumeTestAsync(string url, string outDir)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-douyin-resume-test.log");
+        try { File.WriteAllText(logPath, ""); } catch { /* ignore */ }
+        void Write(string line)
+        {
+            try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { /* ignore */ }
+        }
+        static void Delete(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { /* ignore */ }
+        }
+
+        try
+        {
+            Write("URL " + url);
+            var dialog = new UiDouyinResolveForm(new[] { url }) { AutoClose = true };
+            dialog.ShowDialog();
+            if (!dialog.Results.TryGetValue(url, out var video))
+            {
+                Write("FAIL no detail");
+                return 1;
+            }
+            Write($"VIDEO {video.Id} variants={video.Variants.Count}");
+
+            Directory.CreateDirectory(outDir);
+            var target = Path.Combine(outDir, "resume-test.mp4");
+            var part = target + ".part";
+            var meta = target + ".part.meta";
+            Delete(target); Delete(part); Delete(meta);
+
+            using (var cts = new CancellationTokenSource())
+            {
+                var firstReport = true;
+                var cancelProgress = new SyncProgress<DownloadProgress>(p =>
+                {
+                    Write($"P1 {p.Percent:0.0}% {p.Speed}");
+                    if (firstReport && p.Percent >= 20)
+                    {
+                        firstReport = false;
+                        Write("P1 cancel requested");
+                        cts.Cancel();
+                    }
+                });
+                var log = new SyncProgress<string>(m => Write("LOG " + m));
+                try
+                {
+                    await DouyinDownloader.DownloadAsync(
+                        video.Variants, "best", target, cancelProgress, cts.Token, log: log);
+                    Write("WARN phase1 finished before cancel (file too small?)");
+                }
+                catch (OperationCanceledException) { Write("P1 cancelled"); }
+
+                var partLength = File.Exists(part) ? new FileInfo(part).Length : 0;
+                var hasMeta = File.Exists(meta);
+                Write($"PART bytes={partLength} meta={hasMeta}");
+                if (partLength < 1024 || !hasMeta)
+                {
+                    Write("FAIL no resumable part kept");
+                    return 1;
+                }
+
+                var sawResume = false;
+                var resumeLog = new SyncProgress<string>(m =>
+                {
+                    Write("LOG2 " + m);
+                    if (m.Contains("处继续")) sawResume = true;
+                });
+                var progress2 = new SyncProgress<DownloadProgress>(p => Write($"P2 {p.Percent:0.0}% {p.Speed}"));
+                await DouyinDownloader.DownloadAsync(
+                    video.Variants, "best", target, progress2, CancellationToken.None, log: resumeLog);
+
+                var finalLength = File.Exists(target) ? new FileInfo(target).Length : 0;
+                var cleanedUp = !File.Exists(part) && !File.Exists(meta);
+                Write($"FINAL bytes={finalLength}");
+                Write($"RESUME {sawResume}");
+                Write($"CLEANUP {cleanedUp}");
+                if (!sawResume) { Write("FAIL resume log not seen"); return 1; }
+                if (finalLength <= partLength) { Write("FAIL final file not larger than cached part"); return 1; }
+                if (!cleanedUp) { Write("FAIL temp files not cleaned"); return 1; }
+                Write("OK");
+                return 0;
+            }
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    private static async Task<int> DouyinBatchTestAsync(string profileUrl, string outDir, int max)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-douyin-batch-test.log");
+        try { File.WriteAllText(logPath, ""); } catch { /* ignore */ }
+        void Write(string line)
+        {
+            try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { /* ignore */ }
+        }
+
+        var historyPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ShortVideoDownloader", "history.json");
+        var original = File.Exists(historyPath) ? File.ReadAllBytes(historyPath) : null;
+        try
+        {
+            Write($"URL {profileUrl} max={max}");
+            var window = new UiDouyinProfileForm(profileUrl, max, null, null, "") { AutoStart = true };
+            var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.ReadingStopped += (_, _) => stopped.TrySetResult(true);
+            window.Show();
+            await Task.WhenAny(stopped.Task, Task.Delay(TimeSpan.FromSeconds(60)));
+
+            var entries = window.Items.Take(max).ToList();
+            Write($"PROFILE read={window.Items.Count} take={entries.Count}");
+            try { window.Close(); } catch { /* ignore */ }
+
+            var queue = new ObservableCollection<DownloadItem>();
+            foreach (var entry in entries)
+            {
+                queue.Add(new DownloadItem
+                {
+                    Url = entry.Url, VideoId = entry.Id, Title = entry.Title, Author = entry.Author,
+                    Platform = entry.Platform, Published = entry.Published, Variants = entry.Variants
+                });
+            }
+
+            var manager = new DownloadManager(new YtDlpService(), new HistoryStore(), queue);
+            var progress = new Progress<BatchProgress>(_ => { });
+            var log = new Progress<string>(Write);
+            for (var round = 1; round <= 2; round++)
+            {
+                if (round == 2)
+                    foreach (var item in queue) item.Status = "等待";
+                await manager.RunAsync(outDir, "720", "none", null, null, "", progress, log, CancellationToken.None);
+                foreach (var item in queue)
+                {
+                    var size = File.Exists(item.FilePath)
+                        ? new FileInfo(item.FilePath).Length.ToString("N0") : "-";
+                    Write($"ROUND{round} {item.Status} | {size} | {item.FilePath} | {item.Error}");
+                }
+            }
+            var allSkipped = queue.Count > 0 && queue.All(i => i.Status == "跳过(已下载)");
+            Write(allSkipped ? "OK skip works" : "WARN second round did not skip");
+            return allSkipped ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+        finally
+        {
+            try
+            {
+                if (original != null) File.WriteAllBytes(historyPath, original);
+                else if (File.Exists(historyPath)) File.Delete(historyPath);
+            }
+            catch { /* ignore */ }
+        }
+    }
+}

@@ -1,0 +1,229 @@
+﻿<Window x:Class="VideoDownloader.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="短视频下载器" Height="840" Width="1120"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Microsoft YaHei UI" FontSize="13"
+        Background="#F3F5F9">
+    <Window.Resources>
+        <Style x:Key="BaseButton" TargetType="Button">
+            <Setter Property="Padding" Value="16,7"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="13"/>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="#2F6FED"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="#E8EDF6"/>
+            <Setter Property="Foreground" Value="#24344F"/>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Padding" Value="16,6"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 输入区 -->
+        <Border Grid.Row="0" Background="White" CornerRadius="8" Padding="12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="SingleMode" Content="单链接" IsChecked="True"
+                                 GroupName="InputMode" Margin="0,0,18,0"/>
+                    <RadioButton x:Name="BatchMode" Content="批量链接"
+                                 GroupName="InputMode" Margin="0,0,18,0"/>
+                    <RadioButton x:Name="AuthorMode" Content="作者主页"
+                                 GroupName="InputMode"/>
+                    <TextBlock Text="批量模式每行一个链接；作者主页会读取该主页下的作品列表"
+                               Foreground="#8A93A6" Margin="20,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <Grid Grid.Row="1" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBox x:Name="UrlBox" Height="64" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" Padding="8,6" BorderBrush="#D6DCE8"
+                             ToolTip="支持抖音、B 站链接；批量模式每行一个"/>
+                    <Button x:Name="AddButton" Grid.Column="1" Style="{StaticResource Primary}"
+                            Content="加入队列" Click="Add_Click" VerticalAlignment="Stretch"/>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- 选项与筛选 -->
+        <Border Grid.Row="1" Background="White" CornerRadius="8" Padding="12" Margin="0,10,0,0">
+            <WrapPanel Orientation="Horizontal">
+                <TextBlock Text="画质" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#4A5568"/>
+                <ComboBox x:Name="QualityBox" Width="130" Height="30">
+                    <ComboBoxItem Content="最高画质" Tag="best" IsSelected="True"/>
+                    <ComboBoxItem Content="1080P" Tag="1080"/>
+                    <ComboBoxItem Content="720P" Tag="720"/>
+                    <ComboBoxItem Content="仅音频 (MP3)" Tag="audio"/>
+                </ComboBox>
+
+                <TextBlock Text="登录状态" VerticalAlignment="Center" Margin="20,0,8,0" Foreground="#4A5568"/>
+                <ComboBox x:Name="CookieBox" Width="150" Height="30"
+                          ToolTip="B 站高清、作者主页列表、抖音解析都需要 Cookie">
+                    <ComboBoxItem Content="不读取 Cookie" Tag="none" IsSelected="True"/>
+                    <ComboBoxItem Content="从 Edge 读取" Tag="edge"/>
+                    <ComboBoxItem Content="从 Chrome 读取" Tag="chrome"/>
+                    <ComboBoxItem Content="从 Firefox 读取" Tag="firefox"/>
+                    <ComboBoxItem Content="cookies.txt 文件" Tag="file"/>
+                </ComboBox>
+                <Button x:Name="CookieFileButton" Style="{StaticResource Ghost}" Content="导入 cookies.txt"
+                        Click="CookieFile_Click" Padding="10,5" Margin="6,0,0,0"/>
+
+                <TextBlock Text="发布时间" VerticalAlignment="Center" Margin="20,0,8,0" Foreground="#4A5568"/>
+                <DatePicker x:Name="FromDate" Width="120" Height="30"/>
+                <TextBlock Text="至" VerticalAlignment="Center" Margin="6,0" Foreground="#4A5568"/>
+                <DatePicker x:Name="ToDate" Width="120" Height="30"/>
+
+                <TextBlock Text="标题关键词" VerticalAlignment="Center" Margin="20,0,8,0" Foreground="#4A5568"/>
+                <TextBox x:Name="KeywordBox" Width="140" Height="30" Padding="6,0"
+                         VerticalContentAlignment="Center" BorderBrush="#D6DCE8"/>
+
+                <TextBlock Text="最多条数" VerticalAlignment="Center" Margin="20,0,8,0" Foreground="#4A5568"/>
+                <TextBox x:Name="MaxItemsBox" Width="60" Height="30" Text="100" Padding="6,0"
+                         VerticalContentAlignment="Center" BorderBrush="#D6DCE8"/>
+            </WrapPanel>
+        </Border>
+
+        <!-- 队列 / 历史 -->
+        <TabControl Grid.Row="2" Margin="0,10,0,0" BorderThickness="0" Background="Transparent">
+            <TabItem Header="下载队列">
+                <DataGrid x:Name="QueueGrid" AutoGenerateColumns="False" CanUserAddRows="False"
+                          CanUserDeleteRows="False" HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal" RowHeight="32" BorderThickness="0"
+                          AlternatingRowBackground="#FAFBFD" SelectionMode="Single">
+                    <DataGrid.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="重新下载（忽略历史记录）" Click="Redownload_Click"/>
+                            <MenuItem Header="从队列移除" Click="RemoveFromQueue_Click"/>
+                        </ContextMenu>
+                    </DataGrid.ContextMenu>
+                    <DataGrid.Columns>
+                        <DataGridCheckBoxColumn Header="选"
+                                                Binding="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                Width="40"/>
+                        <DataGridTextColumn Header="标题" Binding="{Binding DisplayTitle}" Width="*" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="作者" Binding="{Binding Author}" Width="130" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="发布时间" Binding="{Binding PublishedText}" Width="95" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="105" IsReadOnly="True"/>
+                        <DataGridTemplateColumn Header="进度" Width="150" IsReadOnly="True">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <ProgressBar Value="{Binding Progress}" Maximum="100" Height="10"
+                                                 Foreground="#2F6FED" Background="#E8EDF6" BorderThickness="0"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+
+            <TabItem Header="历史记录">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <DataGrid x:Name="HistoryGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                              CanUserAddRows="False" HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal" RowHeight="30" BorderThickness="0"
+                              AlternatingRowBackground="#FAFBFD"
+                              MouseDoubleClick="HistoryGrid_MouseDoubleClick">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="作者" Binding="{Binding Author}" Width="130"/>
+                            <DataGridTextColumn Header="标题" Binding="{Binding Title}" Width="*"/>
+                            <DataGridTextColumn Header="发布时间" Binding="{Binding Published}" Width="95"/>
+                            <DataGridTextColumn Header="下载时间" Binding="{Binding DownloadedAtText}" Width="130"/>
+                            <DataGridTextColumn Header="文件" Binding="{Binding FilePath}" Width="300"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Button Style="{StaticResource Ghost}" Content="打开记录文件" Click="OpenHistory_Click"/>
+                        <Button Style="{StaticResource Ghost}" Content="清空历史" Click="ClearHistory_Click"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- 保存目录与操作 -->
+        <Border Grid.Row="3" Background="White" CornerRadius="8" Padding="12" Margin="0,10,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Text="保存到" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#4A5568"/>
+                    <TextBox x:Name="FolderBox" Grid.Column="1" Height="32" IsReadOnly="True"
+                             Padding="8,0" VerticalContentAlignment="Center" BorderBrush="#D6DCE8"/>
+                    <Button x:Name="BrowseButton" Grid.Column="2" Style="{StaticResource Ghost}"
+                            Content="选择" Click="Browse_Click"/>
+                    <Button x:Name="OpenFolderButton" Grid.Column="3" Style="{StaticResource Ghost}"
+                            Content="打开目录" Click="OpenFolder_Click"/>
+                    <Button x:Name="ClearQueueButton" Grid.Column="4" Style="{StaticResource Ghost}"
+                            Content="清空队列" Click="ClearQueue_Click"/>
+                </Grid>
+
+                <Grid Grid.Row="1" Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel VerticalAlignment="Center">
+                        <ProgressBar x:Name="OverallBar" Height="8" Minimum="0" Maximum="100"
+                                     Foreground="#2F6FED" Background="#E8EDF6" BorderThickness="0"/>
+                        <TextBlock x:Name="StatusText" Text="就绪" Margin="0,6,0,0" Foreground="#4A5568"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="CancelButton" Style="{StaticResource Ghost}" Content="取消"
+                                Click="Cancel_Click" IsEnabled="False"/>
+                        <Button x:Name="StartButton" Style="{StaticResource Primary}" Content="开始下载"
+                                Click="Start_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- 日志 -->
+        <Border Grid.Row="4" Background="White" CornerRadius="8" Padding="8" Margin="0,10,0,0" Height="110">
+            <TextBox x:Name="LogBox" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                     FontFamily="Consolas" FontSize="11" TextWrapping="Wrap"
+                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
+        </Border>
+    </Grid>
+</Window>
