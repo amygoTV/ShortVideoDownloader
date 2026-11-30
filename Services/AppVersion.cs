@@ -16,14 +16,14 @@ namespace VideoDownloader.Services
     public static class AppVersion
     {
         /// <summary>当前语义化版本。发布时递增：修复=补丁号，功能=次版本号，架构=主版本号。</summary>
-        public const string Version = "1.2.1";
+        public const string Version = "1.2.2";
 
         /// <summary>本版发布日期（yyyy-MM-dd）。</summary>
-        public const string Released = "2026-11-30";
+        public const string Released = "2026-12-01";
 
         /// <summary>本版一句话摘要，用于 --version 与关于界面。</summary>
         public const string Summary =
-            "修复切换语言崩溃（弹层生命周期竞态）；新增崩溃日志落盘与多语言切换自检。";
+            "自动更新接入 GitHub Releases：仓库内置默认开启，支持发行说明展示与更新包直接下载。";
 
         public static string Display => "v" + Version;
 
@@ -69,6 +69,11 @@ namespace VideoDownloader.Services
         /// <summary>找不到日志文件时的兜底内容，保证"更新日志"入口永远有东西可看。</summary>
         public const string FallbackChangelog =
             "# 更新日志\n\n" +
+            "## v1.2.2 (2026-12-01)\n" +
+            "- 自动更新接入 GitHub Releases：仓库内置为 amygoTV/ShortVideoDownloader，默认开启。\n" +
+            "- 更新提示展示发行说明，可直接下载 win-x64 更新包（不覆盖运行中的 exe）。\n" +
+            "- 修复版本比较不识别 v 前缀；修复 GitHub API 缓存导致收不到更新提示。\n" +
+            "- 新增自检 --update-selftest（真实调用 GitHub API 校验）。\n\n" +
             "## v1.2.1 (2026-11-30)\n" +
             "- 修复切换语言崩溃：弹层关闭请求发出后窗体尚未销毁的窗口期，回调读到了已置空的字段。\n" +
             "- 窗口标题版本号改为实时读取 AppVersion，不再硬编码。\n" +

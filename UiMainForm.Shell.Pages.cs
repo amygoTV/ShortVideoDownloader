@@ -118,7 +118,8 @@ public sealed partial class UiMainForm
                 ("language", "切换语言"), ("folder", "打开保存目录")
             };
             // 更新检查卡片：启用开关 + GitHub 仓库输入 + 立即检查。
-            // 默认关闭，未填仓库时零网络请求（离线优先）。
+            // 仓库已内置默认值（amygoTV/ShortVideoDownloader），默认开启，开箱即用；
+            // 用户可改成自己的仓库，或关掉开关彻底不再发起网络请求。
             Panel updateCard;
             var updateBody = MakeCard("版本与更新", 0, 150, out updateCard);
             var updateEnable = new ThemedCheck
@@ -131,7 +132,7 @@ public sealed partial class UiMainForm
             var repoInput = new ThemedInput
             {
                 Text = VideoDownloader.Services.UpdateChecker.Repository,
-                Placeholder = "owner/repo", Width = 220
+                Placeholder = VideoDownloader.Services.UpdateChecker.DefaultRepository, Width = 220
             };
             var repoLabel = new Label
             {
@@ -143,7 +144,11 @@ public sealed partial class UiMainForm
             checkNow.Margin = new Padding(14, 0, 0, 0);
             checkNow.Click += (_, _) =>
             {
-                VideoDownloader.Services.UpdateChecker.Repository = repoInput.Text.Trim();
+                var repo = repoInput.Text.Trim();
+                // 填回内置默认值等价于"恢复默认"，避免脏值影响后续检查
+                VideoDownloader.Services.UpdateChecker.Repository =
+                    string.Equals(repo, VideoDownloader.Services.UpdateChecker.DefaultRepository, StringComparison.OrdinalIgnoreCase)
+                        ? "" : repo;
                 VideoDownloader.Services.UpdateChecker.Enabled = true;
                 updateEnable.Checked = true;
                 VideoDownloader.Services.UpdateChecker.LastCheck = "";

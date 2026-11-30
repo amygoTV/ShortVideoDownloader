@@ -8,6 +8,27 @@
 
 ---
 
+## v1.2.2 (2026-12-01)
+
+**主题：自动更新接入 GitHub Releases**
+
+### 新增
+- **自动更新默认开启、仓库内置**：无需任何配置即可检查更新。仓库地址内置为 `amygoTV/ShortVideoDownloader`
+  （`UpdateChecker.DefaultRepository`），设置页仍可改为自己���仓库；用户关闭开关后彻底不再发起网络请求。
+- **更新包直接下载**：发现新版本时弹窗展示发行说明（Markdown 摘要），并提供「下载更新包」——
+  zip 附件下载到 `%USERPROFILE%\Downloads\updates\`，进度显示在主界面状态栏。
+  刻意不覆盖正在运行的 exe（避免自锁），下载完成后提示用户关闭程序手动替换。
+- **自检 `--update-selftest`**：真实调用 GitHub Releases API，校验仓库默认值、版本解析、
+  zip 附件识别与版本比较逻辑。
+
+### 修复
+- **版本比较不识别 `v` 前缀**：`IsNewer("v2.0", "1.2.1")` 原会误判为「无更新」，现统一剥离前缀。
+- **GitHub API 缓存导致收不到更新提示**：请求未带 `Accept` 头会触发限流 403；
+  且 API 存在缓存窗口，发了新 Release 后程序仍读到旧版本号。现已显式声明 Accept 并绕过缓存
+  （`Cache-Control: no-cache` + `Pragma: no-cache`）。
+
+---
+
 ## v1.2.1 (2026-11-30)
 
 **主题：修复切换语言崩溃、弹层生命周期重构、崩溃日志落盘**

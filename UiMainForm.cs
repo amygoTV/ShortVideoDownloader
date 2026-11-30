@@ -1532,7 +1532,7 @@ public sealed partial class UiMainForm : Form
     }
 
     /// <summary>
-    /// 启动时异步检查更新（默认关闭；需在设置里配置 GitHub owner/repo）。
+    /// 启动时异步检查更新（默认开启，仓库内置为 GitHub Release 地址）。
     /// 静默失败，绝不打断用户；发现新版本才提示。
     /// </summary>
     /// <summary>设置页「立即检查」用：忽略当天已检查的限制。</summary>
@@ -1575,11 +1575,79 @@ public sealed partial class UiMainForm : Form
     {
         try
         {
+            var notes = (result.ReleaseNotes ?? "").Trim();
+            if (notes.Length > 600) notes = notes.Substring(0, 600) + "\n…（完整内容见发布页）";
+
+            var hasAsset = !string.IsNullOrWhiteSpace(result.AssetUrl);
+            var message = $"发现新版本 {result.LatestVersion}（当前 {UpdateChecker.Version}）。";
+            if (notes.Length > 0) message += "\n\n" + notes;
+            message += hasAsset ? "\n\n是否下载更新包？" : "\n\n是否打开发布页面？";
+
+            var answer = MessageBox.Show(this, message, "发现新版本",
+                hasAsset ? MessageBoxButtons.YesNoCancel : MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (answer != DialogResult.Yes) return;
+
+            if (hasAsset)
+            {
+                _ = DownloadUpdateAsync(result);
+                return;
+            }
+            Process.Start(new ProcessStartInfo(result.ReleaseUrl) { UseShellExecute = true });
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// 下载更新包到「下载\updates」目录。
+    /// 刻意不覆盖正在运行的 exe（会自锁），下载完提示用户关闭程序后手动替换。
+    /// </summary>
+    private async Task DownloadUpdateAsync(UpdateChecker.Result result)
+    {
+        try
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Downloads", "updates");
+            Directory.CreateDirectory(dir);
+
+            SetBusy(true, "正在下载更新包...");
+            var progress = new Progress<UpdateProgress>(p => ReportUpdateProgress(p));
+            Log($"开始下载更新包：{result.AssetName}");
+
+            var path = await UpdateChecker.DownloadAssetAsync(result, dir, progress).ConfigureAwait(true);
+
+            SetBusy(false);
+            var size = new FileInfo(path).Length;
+            Log($"更新包下载完成：{path}（{size / 1024.0 / 1024.0:0.0} MB）");
             var answer = MessageBox.Show(this,
-                $"发现新版本 {result.LatestVersion}（当前 {UpdateChecker.Version}）。\n\n是否打开发布页面？",
-                "检查更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                $"更新包已下载到：\n{path}\n\n大小 {size / 1024.0 / 1024.0:0.0} MB。\n\n" +
+                "请关闭本程序后，解压覆盖程序目录即可完成升级。\n\n现在打开所在文件夹吗？",
+                "更新包已下载", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
             if (answer == DialogResult.Yes)
-                Process.Start(new ProcessStartInfo(result.ReleaseUrl) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"")
+                { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            SetBusy(false);
+            Log("更新包下载失败：" + ex.Message);
+            MessageBox.Show(this, "下载更新包失败：\n" + ex.Message, "检查更新",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    /// <summary>把下载进度写进主界面状态栏（避免额外弹窗干扰）。</summary>
+    private void ReportUpdateProgress(UpdateProgress value)
+    {
+        try
+        {
+            if (StatusText == null || StatusText.IsDisposed) return;
+            var text = value.Total > 0
+                ? $"下载中 {value.Percent:0}%（{value.Bytes / 1024.0 / 1024.0:0.0} / {value.Total / 1024.0 / 1024.0:0.0} MB）"
+                : $"下载中 {value.Bytes / 1024.0 / 1024.0:0.0} MB";
+            if (StatusText.InvokeRequired) StatusText.BeginInvoke(new Action(() => StatusText.Text = text));
+            else StatusText.Text = text;
         }
         catch { /* ignore */ }
     }

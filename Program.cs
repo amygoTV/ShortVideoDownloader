@@ -67,6 +67,14 @@ internal static class Program
             return;
         }
 
+        // 自动更新自检：VideoDownloader.exe --update-selftest
+        // 验证能连上 GitHub Releases API、正确解析版本号与 zip 附件。
+        if (args.Length >= 1 && args[0].Equals("--update-selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = Run(UpdateSelfTestAsync());
+            return;
+        }
+
         // 多语言切换自检：VideoDownloader.exe --lang-selftest
         // 复现 v1.2.1 修复的「切换语言弹空引用」：弹层关闭请求发出后、
         // 窗体尚未真正销毁的窗口期内强制重绘，验证回调不读已置空的字段。
@@ -307,6 +315,66 @@ internal static class Program
 
             Write(failures.Count == 0 ? "OK" : "FAIL " + string.Join(" | ", failures));
             host.Close();
+            return failures.Count == 0 ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    /// <summary>
+    /// 自动更新自检（v1.2.2）：
+    /// 真实调用 GitHub Releases API，验证
+    ///   1. 内置仓库默认值生效（未在 ini 里配置过也能工作）；
+    ///   2. 能正确解析 tag_name / html_url / body / zip 附件；
+    ///   3. 版本比较逻辑正确（构造更高版本应判定为「有更新」）。
+    /// 注意：会真实发起一次网络请求，但不修改任何用户设置（用 force 绕过当天检查限制）。
+    /// </summary>
+    private static async Task<int> UpdateSelfTestAsync()
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-update-selftest.log");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            File.WriteAllText(logPath, "");
+            var failures = new List<string>();
+
+            Write($"REPO default={UpdateChecker.DefaultRepository} resolved={UpdateChecker.Repository}");
+            if (UpdateChecker.Repository != UpdateChecker.DefaultRepository)
+                failures.Add("仓库默认值未生效：" + UpdateChecker.Repository);
+
+            // 版本比较逻辑（不依赖网络）
+            if (!UpdateChecker.IsNewer("1.2.2", "1.2.1")) failures.Add("IsNewer(1.2.2,1.2.1) 应为 true");
+            if (UpdateChecker.IsNewer("1.2.1", "1.2.1")) failures.Add("IsNewer 同版本应为 false");
+            if (UpdateChecker.IsNewer("1.1.0", "1.2.1")) failures.Add("IsNewer(旧版本) 应为 false");
+            if (!UpdateChecker.IsNewer("v2.0", "1.2.1")) failures.Add("IsNewer 应忽略 v 前缀");
+            if (!UpdateChecker.IsNewer("1.3.0-beta", "1.2.1")) failures.Add("IsNewer 应忽略预发布后缀");
+
+            // 真实网络检查
+            var result = await UpdateChecker.CheckAsync(force: true).ConfigureAwait(false);
+            if (result == null)
+            {
+                failures.Add("CheckAsync 返回 null（可能未启用或仓库无效）");
+            }
+            else if (!string.IsNullOrWhiteSpace(result.Error))
+            {
+                // 网络不可达不算代码失败，但要如实记录
+                Write("NETWORK-ERROR " + result.Error);
+                failures.Add("GitHub API 请求失败：" + result.Error);
+            }
+            else
+            {
+                Write($"RESULT available={result.Available} latest={result.LatestVersion} " +
+                      $"url={result.ReleaseUrl} asset={result.AssetName} notes={result.ReleaseNotes.Length} chars");
+                if (string.IsNullOrWhiteSpace(result.LatestVersion))
+                    failures.Add("未解析到版本号");
+                if (string.IsNullOrWhiteSpace(result.ReleaseUrl))
+                    failures.Add("未解析到发布页地址");
+                if (string.IsNullOrWhiteSpace(result.AssetUrl))
+                    failures.Add("未找到 zip 附件（Release 应包含 win-x64 的 zip）");
+                if (result.LatestVersion != AppVersion.Version)
+                    failures.Add($"线上版本 {result.LatestVersion} 与本地 {AppVersion.Version} 不一致");
+            }
+
+            Write(failures.Count == 0 ? "OK" : "FAIL " + string.Join(" | ", failures));
             return failures.Count == 0 ? 0 : 1;
         }
         catch (Exception ex) { Write("FAIL " + ex); return 1; }
