@@ -388,7 +388,7 @@ public sealed partial class UiMainForm
         scroll.Controls.Add(stack);
         page.Controls.Add(scroll);
         _pages[def.Key] = page;
-        _contentPanel.Controls.Add(page);
+        _pagesHost.Controls.Add(page);
         page.SendToBack(); // 首页在最前
     }
 
@@ -1058,7 +1058,7 @@ public sealed partial class UiMainForm
         grid.Controls.Add(card, 1, 1);
         page.Controls.Add(grid);
         _pages[def.Key] = page;
-        _contentPanel.Controls.Add(page);
+        _pagesHost.Controls.Add(page);
         page.SendToBack();
         RefreshPlatformCard(def.Key, LoginStateStore.IsLoggedIn(def.Key));
     }

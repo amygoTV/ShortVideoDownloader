@@ -8,6 +8,18 @@
 
 ---
 
+## v1.3.3 (2026-12-03)
+
+**主题：日志栏不再跨越侧边栏**
+
+### 修复
+- 底部「运行日志」栏原来挂在 `_shellBody`，Dock=Bottom 横跨整个工作区，把左侧导航栏底部（「设置」项与运行状态文字）盖住。
+- 日志栏改为挂在右侧内容区 `_contentPanel` 内；新增 `_pagesHost` 页面宿主容器承载所有功能页，隔离切页时的 `BringToFront()`，避免日志栏被页面盖住或 Dock 层级错乱。
+- 验收：首页与抖音页截图确认日志栏左边缘对齐内容区起点，侧栏完整延伸到底部，切页后布局稳定。
+
+### 影响范围
+- `UiMainForm.Shell.cs`、`UiMainForm.Shell.Pages.cs`、`Services/AppVersion.cs`、`VideoDownloader.csproj`。
+
 ## v1.3.2 (2026-12-03)
 
 **主题：把 UI 原型的外观移植进 WinForms**

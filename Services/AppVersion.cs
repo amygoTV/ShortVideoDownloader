@@ -16,14 +16,14 @@ namespace VideoDownloader.Services
     public static class AppVersion
     {
         /// <summary>当前语义化版本。发布时递增：修复=补丁号，功能=次版本号，架构=主版本号。</summary>
-        public const string Version = "1.3.2";
+        public const string Version = "1.3.3";
 
         /// <summary>本版发布日期（yyyy-MM-dd）。</summary>
         public const string Released = "2026-12-03";
 
         /// <summary>本版一句话摘要，用于 --version 与关于界面。</summary>
         public const string Summary =
-            "界面移植青紫玻璃主题：平台页改为居中单平台登录卡，侧栏、配色与圆角对齐新原型。";
+            "运行日志栏收进右侧内容区，不再跨越左侧导航栏；平台登录卡与青紫主题保持。";
 
         public static string Display => "v" + Version;
 
@@ -69,6 +69,8 @@ namespace VideoDownloader.Services
         /// <summary>找不到日志文件时的兜底内容，保证"更新日志"入口永远有东西可看。</summary>
         public const string FallbackChangelog =
             "# 更新日志\n\n" +
+            "## v1.3.3 (2026-12-03)\n" +
+            "- 运行日志栏收进右侧内容区底部，不再覆盖左侧导航栏：新增页面宿主容器隔离切页层级，侧栏完整延伸到底部。\n\n" +
             "## v1.3.2 (2026-12-03)\n" +
             "- 界面移植青紫玻璃主题：主色/文字/边框/圆角等主题令牌对齐 UI 原型；侧栏卡片更紧凑。\n" +
             "- 七个平台页改为居中单平台登录卡：品牌图标、名称、域名、登录状态、状态/账号/Cookie/最近同步统计、登录/刷新 Cookie/退出登录与说明，功能接真实 Cookie 链路。\n" +

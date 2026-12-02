@@ -18,6 +18,8 @@ public sealed partial class UiMainForm
     private Panel _shellBody;
     private Panel _navPanel;
     private Panel _contentPanel;
+    // 页面宿主：只承载各功能页，切页的 BringToFront 不影响同为内容区子控件的日志栏。
+    private Panel _pagesHost;
     private FlatButton _themeButton;
     private LanguageMenu _languageButton;
     private Label _topPageTitle;
@@ -144,23 +146,23 @@ public sealed partial class UiMainForm
 
         // ── 右侧内容区 ──
         _contentPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Tag = "bg" };
+        // 页面宿主与日志栏是内容区的两个子控件：页面 Fill，日志 Bottom。
+        // 这样日志只占内容区底部，不覆盖左侧导航栏；切页 BringToFront 只作用于页面宿主内部。
+        _pagesHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Tag = "bg" };
 
         var homePage = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = new Padding(10), Tag = "bg" };
         _root.Dock = DockStyle.Fill;
         homePage.Controls.Add(_root);
         _pages["home"] = homePage;
-        _contentPanel.Controls.Add(homePage);
+        _pagesHost.Controls.Add(homePage);
 
         foreach (var def in NavItems)
             if (def.Key != "home")
                 CreatePlatformPage(def);
 
-        _shellBody.Controls.Add(_contentPanel);
-        _shellBody.Controls.Add(_navPanel);
-
         // ── 全局运行日志底栏 ──
         // 日志不属于任何页面：切换侧边导航时始终可见，后台任务的实时日志所有页面共享。
-        // 必须最后 Add（Dock=Bottom 后加者优先贴边），这样日志横跨整个工作区底部。
+        // 挂在内容区（而非 _shellBody）内，Bottom 贴边且只在侧栏右侧，不跨越导航栏。
         var logDock = new Panel
         {
             Dock = DockStyle.Bottom, Height = 140, BackColor = Theme.Elevated,
@@ -177,7 +179,14 @@ public sealed partial class UiMainForm
         // Dock=Fill 先 Add 才能填满标题栏以下的区域。
         logDock.Controls.Add(LogBox);
         logDock.Controls.Add(logTitle);
-        _shellBody.Controls.Add(logDock);
+
+        // Dock 规则：Fill 先 Add、Bottom 后 Add 才贴底；内容区先加页面宿主再加日志栏。
+        _contentPanel.Controls.Add(_pagesHost);
+        _contentPanel.Controls.Add(logDock);
+
+        // 内容区先加（Fill）、导航后加（Left）才能贴左；两者都在日志栏之外，日志不会跨越侧栏。
+        _shellBody.Controls.Add(_contentPanel);
+        _shellBody.Controls.Add(_navPanel);
 
         shell.Controls.Add(_shellBody);
         shell.Controls.Add(topBar);
