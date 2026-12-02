@@ -22,9 +22,9 @@ namespace VideoDownloader.UI
             {
                 if (stream == null)
                 {
-                    // 别名：douyin 与 tiktok 图标同源
-                    if (key == "douyin")
-                        return Get("tiktok", size);
+                    // 别名：导航用的短 key 与资源文件名对齐
+                    if (key == "bili") return Get("bilibili", size);
+                    if (key == "douyin") return Get("tiktok", size);
                     return null;
                 }
 

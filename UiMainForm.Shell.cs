@@ -188,6 +188,7 @@ public sealed partial class UiMainForm
 
     /// <summary>创建平台/管理页面（实现在 Shell.Pages.cs）。</summary>
     private partial void CreatePlatformPage(NavDef def);
+    private partial void RefreshPlatformCard(string key, bool loggedIn);
 
     /// <summary>构建左侧导航栏（分组 + 霓虹选中条）。</summary>
     private void BuildNav()
@@ -411,6 +412,7 @@ public sealed partial class UiMainForm
                 loginBtn.Enabled = !loggedIn && !_busy;
                 loginBtn.AccessibleName = def.Text + loginBtn.Text;
             }
+            RefreshPlatformCard(def.Key, loggedIn);
         }
     }
 

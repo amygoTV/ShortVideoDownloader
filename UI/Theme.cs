@@ -28,18 +28,19 @@ namespace VideoDownloader.UI
         public static void ToggleDark() => IsDark = !IsDark;
 
         // ── 品牌强调色（明暗通用，明度已按背景调节过） ──
-        public static readonly Color Cyan = Color.FromArgb(0x22, 0xD3, 0xEE);
-        public static readonly Color Violet = Color.FromArgb(0xA8, 0x55, 0xF7);
+        // 与 UI-Beautify-Prototype.html 的 --cyan/--violet/--red/--amber 对齐
+        public static readonly Color Cyan = Color.FromArgb(0x29, 0xD9, 0xEE);
+        public static readonly Color Violet = Color.FromArgb(0x9A, 0x6B, 0xFF);
         public static readonly Color Magenta = Color.FromArgb(0xEC, 0x48, 0x99);
-        public static readonly Color Amber = Color.FromArgb(0xFA, 0xCC, 0x15);
+        public static readonly Color Amber = Color.FromArgb(0xFF, 0xC8, 0x6B);
 
         // ── 兼容旧常量（历史调用点保留别名） ──
         public static Color Primary => Cyan;
         public static Color PrimaryDark => Color.FromArgb(0x0E, 0x74, 0x90);
         public static Color Accent => Violet;
-        public static Color Danger => Color.FromArgb(0xF8, 0x71, 0x71);
-        public static Color Success => Color.FromArgb(0x34, 0xD3, 0x99);
-        public static Color Warning => Color.FromArgb(0xFB, 0xBF, 0x24);
+        public static Color Danger => Color.FromArgb(0xFF, 0x6B, 0x8A);
+        public static Color Success => Color.FromArgb(0x43, 0xD6, 0x9B);
+        public static Color Warning => Color.FromArgb(0xFF, 0xC8, 0x6B);
         public static Color Info => Cyan;
 
         // ─────────────────────────────────────────────────────────
@@ -48,48 +49,53 @@ namespace VideoDownloader.UI
 
         /// <summary>页面最底层背景（侧栏背后的底、内容区外沿）。</summary>
         public static Color Bg => IsDark
-            ? Color.FromArgb(0x0B, 0x08, 0x20)   // #0B0820
-            : Color.FromArgb(0xF5, 0xF7, 0xFB);  // #F5F7FB
+            ? Color.FromArgb(0x07, 0x0B, 0x14)   // #070B14
+            : Color.FromArgb(0xEE, 0xF3, 0xFB);  // #EEF3FB
 
         /// <summary>容器层级（顶栏、侧栏、卡片头）—— 比 Bg 高一档。</summary>
         public static Color Elevated => IsDark
-            ? Color.FromArgb(0x14, 0x10, 0x2E)   // #14102E
-            : Color.White;
+            ? Color.FromArgb(0x0E, 0x15, 0x24)   // #0E1524
+            : Color.FromArgb(0xF4, 0xF8, 0xFF);  // #F4F8FF
 
         /// <summary>卡片 / 表格表面 —— 比 Elevated 再高一档。</summary>
         public static Color Surface => IsDark
-            ? Color.FromArgb(0x18, 0x12, 0x44)   // #181244
+            ? Color.FromArgb(0x13, 0x1B, 0x2D)   // #131B2D
             : Color.White;
 
         /// <summary>次级面（表格隔行、卡片头分隔带、输入框底）。</summary>
         public static Color SurfaceAlt => IsDark
-            ? Color.FromArgb(0x22, 0x1A, 0x52)   // #221A52
-            : Color.FromArgb(0xF0, 0xF3, 0xF8);  // #F0F3F8
+            ? Color.FromArgb(0x16, 0x20, 0x36)   // #162036
+            : Color.FromArgb(0xF7, 0xFA, 0xFF);  // #F7FAFF
 
         /// <summary>凹陷面（日志区、只读输入框）—— 视觉上「凹」进页面。</summary>
         public static Color Abyss => IsDark
-            ? Color.FromArgb(0x0A, 0x08, 0x18)   // #0A0818
-            : Color.FromArgb(0xE9, 0xED, 0xF4);  // #E9EDF4
+            ? Color.FromArgb(0x0A, 0x10, 0x1C)   // #0A101C
+            : Color.FromArgb(0xE6, 0xED, 0xF8);  // #E6EDF8
 
         /// <summary>常规分隔线 / 描边。</summary>
         public static Color Border => IsDark
-            ? Color.FromArgb(0x2E, 0x26, 0x50)   // #2E2650
-            : Color.FromArgb(0xDC, 0xE2, 0xEC);  // #DCE2EC
+            ? Color.FromArgb(0x24, 0x30, 0x4A)   // rgba(126,164,224,.16) 的实色近似
+            : Color.FromArgb(0xD5, 0xE0, 0xF0);  // #D5E0F0
 
         /// <summary>控件描边（输入框、下拉、表格边框）—— 需要比 Border 更清晰。</summary>
         public static Color BorderStrong => IsDark
-            ? Color.FromArgb(0x45, 0x3A, 0x72)   // #453A72
-            : Color.FromArgb(0xB9, 0xC3, 0xD4);  // #B9C3D4
+            ? Color.FromArgb(0x3A, 0x4C, 0x6B)   // rgba(126,164,224,.30) 的实色近似
+            : Color.FromArgb(0xB9, 0xC9, 0xE0);  // #B9C9E0
 
         /// <summary>正文前景。</summary>
         public static Color Text => IsDark
-            ? Color.FromArgb(0xD4, 0xCC, 0xF2)   // #D4CCF2
-            : Color.FromArgb(0x1E, 0x26, 0x34);  // #1E2634
+            ? Color.FromArgb(0xE9, 0xF0, 0xFC)   // #E9F0FC
+            : Color.FromArgb(0x16, 0x24, 0x3D);  // #16243D
 
         /// <summary>次级文字 —— 对比度 ≥ 5:1（AA 要求 4.5:1）。</summary>
         public static Color TextMuted => IsDark
-            ? Color.FromArgb(0x8E, 0x85, 0xA8)   // #8E85A8 → 5.7:1
-            : Color.FromArgb(0x5F, 0x6A, 0x7C);  // #5F6A7C → 5.5:1
+            ? Color.FromArgb(0x87, 0x96, 0xB2)   // #8796B2
+            : Color.FromArgb(0x5F, 0x70, 0x91);  // #5F7091
+
+        /// <summary>三级文字：说明、计数、时间等弱信息。</summary>
+        public static Color Faint => IsDark
+            ? Color.FromArgb(0x5D, 0x6B, 0x85)   // #5D6B85
+            : Color.FromArgb(0x8B, 0x99, 0xB2);  // #8B99B2
 
         /// <summary>键盘焦点环 —— 明暗两套分别取高对比值。</summary>
         public static Color FocusRing => IsDark
@@ -178,12 +184,12 @@ namespace VideoDownloader.UI
             public const int Space6 = 24;
             public const int Space8 = 32;
 
-            /// <summary>卡片圆角。</summary>
-            public const int RadiusCard = 8;
-            /// <summary>按钮 / 输入框圆角。</summary>
-            public const int RadiusControl = 6;
+            /// <summary>卡片圆角（与原型 --r:16px 对齐，取 14 以适配 WinForms 像素密度）。</summary>
+            public const int RadiusCard = 14;
+            /// <summary>按钮 / 输入框圆角（原型 --r-sm:10px）。</summary>
+            public const int RadiusControl = 10;
             /// <summary>图标块圆角。</summary>
-            public const int RadiusBadge = 6;
+            public const int RadiusBadge = 10;
 
             /// <summary>标准控件高度（保证 ≥ 32px 可点区）。</summary>
             public const int ControlHeight = 34;

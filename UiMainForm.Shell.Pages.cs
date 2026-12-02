@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -18,6 +19,13 @@ public sealed partial class UiMainForm
     /// </summary>
     private partial void CreatePlatformPage(NavDef def)
     {
+        // 原型对齐：7 个平台页＝一张居中单平台登录卡，不再堆通用说明/快捷卡。
+        if (IsPlatformPage(def.Key))
+        {
+            BuildPlatformLoginPage(def);
+            return;
+        }
+
         var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Abyss, Padding = new Padding(24, 20, 24, 20), Tag = "bg" };
         var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Abyss, Tag = "bg" };
 
@@ -894,6 +902,267 @@ public sealed partial class UiMainForm
         ShowLoginDialog(_currentPage);
     }
 
+    // ── 原型同款：单平台登录卡 ──────────────────────────────
+    private readonly Dictionary<string, Label> _cardAccountLabels = new();
+    private readonly Dictionary<string, Label> _cardCookieLabels = new();
+    private readonly Dictionary<string, Label> _cardSyncLabels = new();
+
+    private static string PlatformDomain(string key) => key switch
+    {
+        "douyin" => "douyin.com", "xiaohongshu" => "xiaohongshu.com",
+        "bilibili" => "bilibili.com", "youtube" => "youtube.com",
+        "x" => "x.com", "tiktok" => "tiktok.com", "telegram" => "t.me",
+        _ => key + ".com"
+    };
+
+    private static string PlatformHomeUrl(string key) => key switch
+    {
+        "douyin" => "https://www.douyin.com/", "xiaohongshu" => "https://www.xiaohongshu.com/",
+        "bilibili" => "https://www.bilibili.com/", "youtube" => "https://www.youtube.com/",
+        "x" => "https://x.com/", "tiktok" => "https://www.tiktok.com/",
+        "telegram" => "https://web.telegram.org/",
+        _ => "https://www." + key + ".com/"
+    };
+
+    private void BuildPlatformLoginPage(NavDef def)
+    {
+        var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Abyss, Tag = "bg" };
+
+        // 3×3 网格：中间列固定 460px、中间行固定 446px，两侧/上下 Percent 自动均分 → 卡片真正居中。
+        var grid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3,
+            BackColor = Theme.Abyss, Tag = "bg", Margin = Padding.Empty
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 460));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 446));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+
+        var card = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Tag = "surface" };
+        PaintCardBorder(card);
+        // 原型 login-card::after 的柔光：右上角一圈品牌色晕，不遮挡文字。
+        card.Paint += (_, e) =>
+        {
+            using (var glow = new SolidBrush(Color.FromArgb(18, def.Accent)))
+                e.Graphics.FillEllipse(glow, card.Width - 118, -72, 236, 236);
+        };
+
+        var accentLine = new Panel { Dock = DockStyle.Top, Height = 3, BackColor = def.Accent };
+        var logo = new PlatformBadge(def.Text, def.Icon, def.Accent, 42)
+        {
+            Location = new Point(191, 26), Size = new Size(78, 78)
+        };
+
+        var nameLabel = new Label
+        {
+            Location = new Point(0, 116), Size = new Size(460, 30), TextAlign = ContentAlignment.MiddleCenter,
+            Text = def.Text, ForeColor = Theme.Text,
+            Font = new Font("Microsoft YaHei UI", 20F, FontStyle.Bold), BackColor = Color.Transparent
+        };
+        BindText(nameLabel, () => def.Text);
+        var domainLabel = new Label
+        {
+            Location = new Point(0, 150), Size = new Size(460, 20), TextAlign = ContentAlignment.MiddleCenter,
+            Text = PlatformDomain(def.Key), ForeColor = Theme.Faint, BackColor = Color.Transparent,
+            Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
+        };
+
+        var statePill = new Label
+        {
+            Location = new Point(160, 182), Size = new Size(140, 26),
+            TextAlign = ContentAlignment.MiddleCenter, BackColor = Theme.SurfaceAlt,
+            ForeColor = Theme.WarningText, Text = "  ● 未登录",
+            Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall, FontStyle.Bold)
+        };
+        _pageLoginLabels[def.Key] = statePill;
+
+        // 信息条：账号 / Cookie 数 / 最近同步，三等分 + 两条竖分隔线。
+        var info = new Panel
+        {
+            Location = new Point(24, 228), Size = new Size(412, 76),
+            BackColor = Theme.Abyss, Tag = "bg"
+        };
+        info.Paint += (_, e) =>
+        {
+            using (var pen = new Pen(Theme.Border))
+            {
+                e.Graphics.DrawLine(pen, 137, 10, 137, 66);
+                e.Graphics.DrawLine(pen, 274, 10, 274, 66);
+            }
+        };
+        var accountCap = new Label
+        {
+            Location = new Point(8, 10), Size = new Size(121, 18), TextAlign = ContentAlignment.MiddleCenter,
+            Text = L10n.T("login.card.account"), ForeColor = Theme.Faint,
+            Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
+        };
+        BindText(accountCap, () => L10n.T("login.card.account"));
+        var cookieCap = new Label
+        {
+            Location = new Point(145, 10), Size = new Size(121, 18), TextAlign = ContentAlignment.MiddleCenter,
+            Text = L10n.T("login.card.cookies"), ForeColor = Theme.Faint,
+            Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
+        };
+        BindText(cookieCap, () => L10n.T("login.card.cookies"));
+        var syncCap = new Label
+        {
+            Location = new Point(282, 10), Size = new Size(121, 18), TextAlign = ContentAlignment.MiddleCenter,
+            Text = L10n.T("login.card.sync"), ForeColor = Theme.Faint,
+            Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
+        };
+        BindText(syncCap, () => L10n.T("login.card.sync"));
+
+        var accountVal = NewCardValue(8);
+        var cookieVal = NewCardValue(145);
+        var syncVal = NewCardValue(282);
+        _cardAccountLabels[def.Key] = accountVal;
+        _cardCookieLabels[def.Key] = cookieVal;
+        _cardSyncLabels[def.Key] = syncVal;
+        info.Controls.AddRange(new Control[] { accountCap, cookieCap, syncCap, accountVal, cookieVal, syncVal });
+
+        var loginBtn = FlatButton.Primary(L10n.T("btn.login"), "lock");
+        loginBtn.Location = new Point(44, 330);
+        loginBtn.Size = new Size(116, 36);
+        loginBtn.Click += (_, _) => ShowLoginDialog(def.Key);
+        _pageLoginButtons[def.Key] = loginBtn;
+        BindText(loginBtn, () => LoginStateStore.IsLoggedIn(def.Key) ? L10n.T("login.loggedIn") : L10n.T("btn.login"));
+
+        var refreshBtn = FlatButton.Secondary(L10n.T("btn.refreshCookie"), "refresh");
+        refreshBtn.Location = new Point(172, 330);
+        refreshBtn.Size = new Size(116, 36);
+        refreshBtn.Click += async (_, _) => await RefreshPlatformCookiesAsync(def.Key);
+        BindText(refreshBtn, () => L10n.T("btn.refreshCookie"));
+
+        var logoutBtn = FlatButton.Secondary(L10n.T("btn.logout"), "cancel");
+        logoutBtn.Location = new Point(300, 330);
+        logoutBtn.Size = new Size(116, 36);
+        logoutBtn.Click += async (_, _) => await LogoutPlatformAsync(def.Key);
+        BindText(logoutBtn, () => L10n.T("btn.logout"));
+
+        var tip = new Label
+        {
+            Location = new Point(24, 382), Size = new Size(412, 46),
+            TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.TextMuted,
+            Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall),
+            Text = L10n.T("login.cardTip")
+        };
+        BindText(tip, () => L10n.T("login.cardTip"));
+
+        card.Controls.AddRange(new Control[]
+        {
+            logo, nameLabel, domainLabel, statePill, info, loginBtn, refreshBtn, logoutBtn, tip, accentLine
+        });
+        grid.Controls.Add(card, 1, 1);
+        page.Controls.Add(grid);
+        _pages[def.Key] = page;
+        _contentPanel.Controls.Add(page);
+        page.SendToBack();
+        RefreshPlatformCard(def.Key, LoginStateStore.IsLoggedIn(def.Key));
+    }
+
+    private static Label NewCardValue(int x) => new Label
+    {
+        Location = new Point(x, 36), Size = new Size(121, 24), TextAlign = ContentAlignment.MiddleCenter,
+        ForeColor = Theme.Text, Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontBody, FontStyle.Bold)
+    };
+
+    /// <summary>登录状态变化后刷新卡片上的三个统计值。</summary>
+    private partial void RefreshPlatformCard(string key, bool loggedIn)
+    {
+        Label account, cookies, sync;
+        if (!_cardAccountLabels.TryGetValue(key, out account)) return;
+        cookies = _cardCookieLabels[key];
+        sync = _cardSyncLabels[key];
+        account.Text = loggedIn ? L10n.T("login.card.yes") : L10n.T("login.card.no");
+        account.ForeColor = loggedIn ? Theme.SuccessText : Theme.TextMuted;
+
+        var path = LoginStateStore.CookiePath(key);
+        var count = 0;
+        try
+        {
+            if (File.Exists(path))
+                count = File.ReadLines(path).Count(l =>
+                    !string.IsNullOrWhiteSpace(l) &&
+                    (l[0] != '#' || l.StartsWith("#HttpOnly_", StringComparison.OrdinalIgnoreCase)));
+        }
+        catch { /* ignore */ }
+        cookies.Text = count.ToString();
+        cookies.ForeColor = count > 0 ? Theme.AccentText : Theme.TextMuted;
+
+        var last = LoginStateStore.LastLogin(key);
+        sync.Text = last.HasValue ? last.Value.ToString("MM-dd HH:mm") : "—";
+        sync.ForeColor = last.HasValue ? Theme.Text : Theme.TextMuted;
+    }
+
+    /// <summary>不弹浏览器，用全局会话重新打开平台首页并导出 Cookie。</summary>
+    private async Task RefreshPlatformCookiesAsync(string key)
+    {
+        if (_busy)
+        {
+            MessageBox.Show(this, L10n.T("msg.busy"), L10n.T("title.hint"));
+            return;
+        }
+        SetBusy(true, L10n.T("status.refreshingCookie"));
+        try
+        {
+            using (var hidden = new Microsoft.Web.WebView2.WinForms.WebView2 { Visible = false })
+            {
+                var core = await BrowserSession.AttachAsync(hidden, false);
+                var nav = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                core.NavigationCompleted += (_, _) => nav.TrySetResult(true);
+                core.Navigate(PlatformHomeUrl(key));
+                await Task.WhenAny(nav.Task, Task.Delay(8000));
+                await BrowserSession.ExportPlatformAsync(core, key);
+            }
+            Log("[Cookie] " + string.Format(L10n.T("log.cookieRefreshed"), defName(key)));
+            RefreshLoginStates();
+        }
+        catch (Exception ex)
+        {
+            Log("[Cookie] " + ex.Message);
+            MessageBox.Show(this, ex.Message, L10n.T("title.hint"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { SetBusy(false); }
+    }
+
+    private async Task LogoutPlatformAsync(string key)
+    {
+        var answer = MessageBox.Show(this, string.Format(L10n.T("msg.logoutConfirm"), defName(key)),
+            L10n.T("title.hint"), MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (answer != DialogResult.Yes) return;
+        if (_busy)
+        {
+            MessageBox.Show(this, L10n.T("msg.busy"), L10n.T("title.hint"));
+            return;
+        }
+        SetBusy(true, L10n.T("status.loggingOut"));
+        try
+        {
+            using (var hidden = new Microsoft.Web.WebView2.WinForms.WebView2 { Visible = false })
+            {
+                var core = await BrowserSession.AttachAsync(hidden, false);
+                await BrowserSession.ClearPlatformAsync(core, key);
+            }
+            Log("[Cookie] " + string.Format(L10n.T("log.loggedOut"), defName(key)));
+            RefreshLoginStates();
+        }
+        catch (Exception ex)
+        {
+            // 浏览器不可用时至少清掉文件与全局 Cookie，避免界面继续显示已登录。
+            LoginStateStore.Clear(key);
+            BrowserSession.RebuildAllCookies();
+            Log("[Cookie] " + ex.Message);
+            RefreshLoginStates();
+        }
+        finally { SetBusy(false); }
+    }
+
+    private static string defName(string key)
+        => NavItems.FirstOrDefault(n => n.Key == key)?.Text ?? key;
+
     private static string SubtitleFor(string key)
         => L10n.T("page." + key + ".subtitle");
 
@@ -951,10 +1220,12 @@ public sealed partial class UiMainForm
         private readonly string _glyph;
         private readonly string _iconKey;
         private readonly Color _accent;
-        public PlatformBadge(string text, string icon, Color accent)
+        private readonly int _iconSize;
+        public PlatformBadge(string text, string icon, Color accent, int iconSize = 30)
         {
             _accent = accent;
             _iconKey = icon;
+            _iconSize = iconSize;
             _glyph = icon == "douyin" ? "抖" : icon == "bili" ? "B" : icon == "youtube" ? "▶"
                 : icon == "x" ? "X" : icon == "tiktok" ? "♪" : icon == "telegram" ? "✈"
                 : string.IsNullOrEmpty(text) ? "?" : text.Substring(0, 1);
@@ -970,11 +1241,11 @@ public sealed partial class UiMainForm
                 g.FillPath(brush, path);
 
             // 优先使用公开平台图标（与侧边导航视觉一致），无图标时回退字形
-            var platformIcon = PlatformIcons.Get(_iconKey, 30);
+            var platformIcon = PlatformIcons.Get(_iconKey, _iconSize);
             if (platformIcon != null)
             {
                 g.DrawImage(platformIcon,
-                    new Rectangle((Width - 30) / 2, (Height - 30) / 2, 30, 30));
+                    new Rectangle((Width - _iconSize) / 2, (Height - _iconSize) / 2, _iconSize, _iconSize));
             }
             else
             {

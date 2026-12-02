@@ -8,6 +8,21 @@
 
 ---
 
+## v1.3.2 (2026-12-03)
+
+**主题：把 UI 原型的外观移植进 WinForms**
+
+### 调整
+- 主题令牌对齐 `UI-Beautify-Prototype.html` 的青紫玻璃配色：主色、状态色、背景层级、文字与边框对比度、卡片/控件/图标圆角统一更新，明暗两套主题同步。
+- 七个平台页从通用页头 + 功能卡改为居中的单平台登录卡：顶部品牌图标（按平台强调色描边）、名称、域名、登录状态徽标，状态/账号/Cookie 数/最近同步四栏统计，登录/刷新 Cookie/退出登录按钮与底部说明。
+- 登录卡全部接真实 Cookie 链路：登录打开统一登录窗口并预选当前平台，刷新 Cookie 重建全局 Cookie，退出登录清除该平台状态并回写登录状态；切换语言时卡片文案同步刷新。
+
+### 修复
+- 哔哩哔哩、小红书等短 key 导航对应的登录卡图标缺失：`PlatformIcons` 补 `bili → bilibili` 资源别名，卡片图标按平台 key 正确加载。
+
+### 影响范围
+- `UI/Theme.cs`、`UI/PlatformIcons.cs`、`UI/Localization.cs`、`UiMainForm.Shell.cs`、`UiMainForm.Shell.Pages.cs`、`Services/AppVersion.cs`、`VideoDownloader.csproj`。
+
 ## v1.3.1 (2026-12-02)
 
 **主题：追更配置量化——数量与画质可先选再抓取**
