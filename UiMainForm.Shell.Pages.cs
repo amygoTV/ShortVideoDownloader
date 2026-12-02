@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
@@ -35,11 +36,13 @@ public sealed partial class UiMainForm
             Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontDisplay, FontStyle.Bold),
             ForeColor = Theme.Text
         };
+        BindText(title, () => def.Text);
         var subtitle = new Label
         {
             Text = SubtitleFor(def.Key), Location = new Point(92, 52), AutoSize = true,
             Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall), ForeColor = Theme.TextMuted
         };
+        BindText(subtitle, () => SubtitleFor(def.Key));
         header.Controls.AddRange(new Control[] { iconBox, title, subtitle });
 
         // 登录状态标签（平台页显示）
@@ -52,6 +55,7 @@ public sealed partial class UiMainForm
                 Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall, FontStyle.Bold),
                 ForeColor = Theme.TextMuted
             };
+            BindText(loginLabel, () => "  ● " + LoginStatusText(def.Key));
             header.Controls.Add(loginLabel);
             _pageLoginLabels[def.Key] = loginLabel;
         }
@@ -59,33 +63,36 @@ public sealed partial class UiMainForm
 
         // ── 功能说明卡片 ──
         Panel featureCard;
-        var featureBody = MakeCard(FeatureTitleFor(def.Key), 0, 150, out featureCard);
+        var featureBody = MakeCard(FeatureTitleKeyFor(def.Key), 0, 150, out featureCard);
         var featureText = new Label
         {
             Text = FeaturesFor(def.Key), Dock = DockStyle.Fill,
             Font = new Font("Microsoft YaHei UI", 10F), ForeColor = Theme.Text,
             Padding = new Padding(16, 8, 16, 8)
         };
+        BindText(featureText, () => FeaturesFor(def.Key));
         featureBody.Controls.Add(featureText);
 
         // 平台页：加登录入口 + 下载引导
         if (IsPlatformPage(def.Key))
         {
             Panel actionCard;
-            var actionBody = MakeCard("快速开始", 0, 172, out actionCard);
+            var actionBody = MakeCard("page.quick", 0, 172, out actionCard);
             // 用流式布局替代硬编码坐标：窗口变窄时按钮自动换行，不会错位
             var btnRow = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top, Height = 46, FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = true, BackColor = Theme.Surface, Padding = new Padding(18, 10, 18, 0)
             };
-            var loginBtn = FlatButton.Primary("登录获取 Cookie", "lock");
+            var loginBtn = FlatButton.Primary(L10n.T("btn.login"), "lock");
+            BindText(loginBtn, () => LoginStateStore.IsLoggedIn(def.Key) ? L10n.T("login.loggedIn") : L10n.T("btn.login"));
             loginBtn.Width = 170;
             loginBtn.Height = Theme.Metrics.ControlHeight;
             loginBtn.Margin = new Padding(0, 0, 12, 0);
             loginBtn.Click += PlatformLogin_Click;
             _pageLoginButtons[def.Key] = loginBtn;
-            var openBtn = FlatButton.Secondary("下载引导", "download");
+            var openBtn = FlatButton.Secondary(L10n.T("page.downloadGuide"), "download");
+            BindText(openBtn, () => L10n.T("page.downloadGuide"));
             openBtn.Width = 140;
             openBtn.Height = Theme.Metrics.ControlHeight;
             openBtn.Margin = new Padding(0, 0, 12, 0);
@@ -95,10 +102,11 @@ public sealed partial class UiMainForm
 
             var hint = new Label
             {
-                Text = "登录后在首页粘贴该平台的链接即可下载； Cookie 会自动应用到下载。",
+                Text = L10n.T("page.loginHint"),
                 Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(18, 6, 18, 0),
                 ForeColor = Theme.TextMuted, Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
             };
+            BindText(hint, () => L10n.T("page.loginHint"));
             // Dock=Top 后加者靠上：body 内先加 hint(Dock=Bottom) 再加 btnRow(Dock=Top)
             actionBody.Controls.Add(hint);
             actionBody.Controls.Add(btnRow);
@@ -110,23 +118,24 @@ public sealed partial class UiMainForm
             // 设置页：展示快捷键说明（Douzy global-shortcut 对等能力）。
             // 用卡片 + 行标签展示，而非弹窗，符合整体信息层级。
             Panel shortcutCard;
-            var shortcutBody = MakeCard("快捷键", 0, 260, out shortcutCard);
+            var shortcutBody = MakeCard("card.shortcuts", 0, 260, out shortcutCard);
             var names = new[]
             {
-                ("paste", "从剪贴板添加链接"), ("start", "开始下载"),
-                ("cancel", "取消当前任务"), ("theme", "切换明暗主题"),
-                ("language", "切换语言"), ("folder", "打开保存目录")
+                ("paste", "shortcut.paste"), ("start", "shortcut.start"),
+                ("cancel", "shortcut.cancel"), ("theme", "shortcut.theme"),
+                ("language", "shortcut.language"), ("folder", "shortcut.folder")
             };
             // 更新检查卡片：启用开关 + GitHub 仓库输入 + 立即检查。
             // 仓库已内置默认值（amygoTV/ShortVideoDownloader），默认开启，开箱即用；
             // 用户可改成自己的仓库，或关掉开关彻底不再发起网络请求。
             Panel updateCard;
-            var updateBody = MakeCard("版本与更新", 0, 150, out updateCard);
+            var updateBody = MakeCard("card.versionUpdate", 0, 150, out updateCard);
             var updateEnable = new ThemedCheck
             {
-                Text = "启动时检查更新", Width = 140,
+                Text = L10n.T("settings.checkUpdate"), Width = 140,
                 Checked = VideoDownloader.Services.UpdateChecker.Enabled
             };
+            BindText(updateEnable, () => L10n.T("settings.checkUpdate"));
             updateEnable.CheckedChanged += (_, _) =>
                 VideoDownloader.Services.UpdateChecker.Enabled = updateEnable.Checked;
             var repoInput = new ThemedInput
@@ -136,10 +145,12 @@ public sealed partial class UiMainForm
             };
             var repoLabel = new Label
             {
-                Text = "仓库", AutoSize = true, ForeColor = Theme.TextMuted,
+                Text = L10n.T("settings.repo"), AutoSize = true, ForeColor = Theme.TextMuted,
                 Margin = new Padding(14, 9, 6, 0)
             };
-            var checkNow = FlatButton.Secondary("立即检查", "refresh");
+            BindText(repoLabel, () => L10n.T("settings.repo"));
+            var checkNow = FlatButton.Secondary(L10n.T("settings.checkNow"), "refresh");
+            BindText(checkNow, () => L10n.T("settings.checkNow"));
             checkNow.Width = 116;
             checkNow.Margin = new Padding(14, 0, 0, 0);
             checkNow.Click += (_, _) =>
@@ -154,7 +165,8 @@ public sealed partial class UiMainForm
                 VideoDownloader.Services.UpdateChecker.LastCheck = "";
                 _ = CheckUpdateNowAsync();
             };
-            var changelogButton = FlatButton.Secondary("更新日志", "history");
+            var changelogButton = FlatButton.Secondary(L10n.T("settings.changelog"), "history");
+            BindText(changelogButton, () => L10n.T("settings.changelog"));
             changelogButton.Width = 106;
             changelogButton.Margin = new Padding(8, 0, 0, 0);
             changelogButton.Click += (_, _) =>
@@ -173,11 +185,11 @@ public sealed partial class UiMainForm
             updateRow.Controls.Add(changelogButton);
             var versionLabel = new Label
             {
-                Text = $"当前版本 {VideoDownloader.Services.AppVersion.Display} ({VideoDownloader.Services.AppVersion.Released})" +
-                       $"  ·  全局 Cookie {VideoDownloader.Services.BrowserSession.GlobalCookieCount()} 条（一次登录，全窗口生效）",
+                Text = VersionInfoText(),
                 Dock = DockStyle.Bottom, Height = 28, ForeColor = Theme.TextMuted,
                 Padding = new Padding(18, 6, 0, 0)
             };
+            BindText(versionLabel, VersionInfoText);
             updateBody.Controls.Add(versionLabel);
             updateBody.Controls.Add(updateRow);
             stack.Controls.Add(updateCard);
@@ -188,11 +200,13 @@ public sealed partial class UiMainForm
                 {
                     Dock = DockStyle.Top, Height = 34, BackColor = Theme.Surface
                 };
+                var descKey = names[i].Item2;
                 var desc = new Label
                 {
-                    Text = names[i].Item2, Dock = DockStyle.Left, Width = 240,
+                    Text = L10n.T(descKey), Dock = DockStyle.Left, Width = 240,
                     ForeColor = Theme.Text, Padding = new Padding(18, 9, 0, 0)
                 };
+                BindText(desc, () => L10n.T(descKey));
                 var key = new Label
                 {
                     Text = VideoDownloader.Services.Shortcuts.Format(
@@ -210,87 +224,95 @@ public sealed partial class UiMainForm
         }
         else if (IsManagedListPage(def.Key))
         {
-            // 任务中心 / 收藏与喜欢 / 订阅关注：接入 Douzy 同源运行逻辑
-            Panel actionCard;
-            var actionBody = MakeCard("操作", 0, 172, out actionCard);
-            var btnRow = new FlowLayoutPanel
+            // 收藏与喜欢 / 订阅关注：保留读取入口（这两页的按钮有实际读取功能）。
+            // 任务中心的「操作」卡片只有一个无效的“刷新任务状态”，已从界面移除。
+            if (def.Key != "tasks")
             {
-                Dock = DockStyle.Top, Height = 46, FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = true, BackColor = Theme.Surface, Padding = new Padding(18, 10, 18, 0)
-            };
-            var primary = FlatButton.Primary(ActionButtonText(def.Key), "refresh");
-            primary.Width = 176;
-            primary.Height = Theme.Metrics.ControlHeight;
-            primary.Margin = new Padding(0, 0, 12, 0);
-            primary.Click += (_, _) => RunManagedList(def.Key);
-            var openHome = FlatButton.Secondary("回首页下载", "download");
-            openHome.Width = 130;
-            openHome.Height = Theme.Metrics.ControlHeight;
-            openHome.Margin = new Padding(0, 0, 12, 0);
-            openHome.Click += (_, _) => ShowPage("home", L10n.T("nav.home"));
-            btnRow.Controls.Add(primary);
-            btnRow.Controls.Add(openHome);
-
-            // 收藏页：列表类型选择器（喜欢 / 收藏 / 合集）。
-            // 复用 ThemedCombo，深色/浅色下均无原生白边。
-            if (def.Key == "favorites")
-            {
-                var tabLabel = new Label
+                Panel actionCard;
+                var actionBody = MakeCard("card.operation", 0, 172, out actionCard);
+                var btnRow = new FlowLayoutPanel
                 {
-                    Text = "列表类型", AutoSize = true, ForeColor = Theme.Text,
-                    Margin = new Padding(16, 9, 6, 0)
+                    Dock = DockStyle.Top, Height = 46, FlowDirection = FlowDirection.LeftToRight,
+                    WrapContents = true, BackColor = Theme.Surface, Padding = new Padding(18, 10, 18, 0)
                 };
-                _favoriteTabCombo = new ThemedCombo { Width = 132 };
-                _favoriteTabCombo.SetOptions(new[]
+                var primary = FlatButton.Primary(ActionButtonText(def.Key), "refresh");
+                BindText(primary, () => ActionButtonText(def.Key));
+                primary.Width = 176;
+                primary.Height = Theme.Metrics.ControlHeight;
+                primary.Margin = new Padding(0, 0, 12, 0);
+                primary.Click += (_, _) => RunManagedList(def.Key);
+                var openHome = FlatButton.Secondary(L10n.T("btn.backHome"), "download");
+                BindText(openHome, () => L10n.T("btn.backHome"));
+                openHome.Width = 130;
+                openHome.Height = Theme.Metrics.ControlHeight;
+                openHome.Margin = new Padding(0, 0, 12, 0);
+                openHome.Click += (_, _) => ShowPage("home", L10n.T("nav.home"));
+                btnRow.Controls.Add(primary);
+                btnRow.Controls.Add(openHome);
+
+                // 收藏页：列表类型选择器（喜欢 / 收藏 / 合集）。
+                // 复用 ThemedCombo，深色/浅色下均无原生白边。
+                if (def.Key == "favorites")
                 {
-                    new ComboOption("喜欢", "like"),
-                    new ComboOption("收藏", "collect"),
-                    new ComboOption("合集", "mix")
-                }, "like");
-                btnRow.Controls.Add(tabLabel);
-                btnRow.Controls.Add(_favoriteTabCombo);
+                    var tabLabel = new Label
+                    {
+                        Text = L10n.T("fav.type"), AutoSize = true, ForeColor = Theme.Text,
+                        Margin = new Padding(16, 9, 6, 0)
+                    };
+                    BindText(tabLabel, () => L10n.T("fav.type"));
+                    _favoriteTabCombo = new ThemedCombo { Width = 132 };
+                    BindCombo(_favoriteTabCombo, () => new[]
+                    {
+                        new ComboOption(L10n.T("fav.like"), "like"),
+                        new ComboOption(L10n.T("fav.collect"), "collect"),
+                        new ComboOption(L10n.T("fav.mix"), "mix")
+                    });
+                    btnRow.Controls.Add(tabLabel);
+                    btnRow.Controls.Add(_favoriteTabCombo);
+                }
+
+                var hint = new Label
+                {
+                    Text = ManagedListHint(def.Key), Dock = DockStyle.Bottom, Height = 46,
+                    Padding = new Padding(18, 6, 18, 0),
+                    ForeColor = Theme.TextMuted, Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
+                };
+                BindText(hint, () => ManagedListHint(def.Key));
+                actionBody.Controls.Add(hint);
+                actionBody.Controls.Add(btnRow);
+                stack.Controls.Add(actionCard);
+            }
+            else
+            {
+                // 任务中心提示并入功能说明卡片，不再单独占一个「操作」栏目。
+                var taskHint = new Label
+                {
+                    Text = ManagedListHint(def.Key), Dock = DockStyle.Bottom, Height = 46,
+                    Padding = new Padding(18, 6, 18, 0),
+                    ForeColor = Theme.TextMuted, Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
+                };
+                BindText(taskHint, () => ManagedListHint(def.Key));
+                featureBody.Controls.Add(taskHint);
             }
 
-            var hint = new Label
-            {
-                Text = ManagedListHint(def.Key), Dock = DockStyle.Bottom, Height = 46,
-                Padding = new Padding(18, 6, 18, 0),
-                ForeColor = Theme.TextMuted, Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
-            };
-            actionBody.Controls.Add(hint);
-            actionBody.Controls.Add(btnRow);
-            stack.Controls.Add(actionCard);
-
-            // 任务中心：统计概览 + 队列明细表格 + 行操作。
+            // 任务中心：统计概览 + 队列明细表格。
             // 与首页队列共享同一个 _queueBinding 数据源，状态实时同步。
             if (def.Key == "tasks")
             {
-                // 作者档案：已下载过的抖音作者头像，便于识别并追更下载。
-                Panel authorCard;
-                var authorBody = MakeCard("作者档案（已下载抖音作者）", 0, 132, out authorCard);
-                _taskAuthorPanel = new FlowLayoutPanel
-                {
-                    Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight,
-                    WrapContents = true, AutoScroll = false, BackColor = Theme.Surface,
-                    Padding = new Padding(14, 8, 14, 8)
-                };
-                authorBody.Controls.Add(_taskAuthorPanel);
-                stack.Controls.Add(authorCard);
-
                 Panel taskCard;
-                var taskBody = MakeCard("队列明细（实时）", 0, 300, out taskCard);
+                var taskBody = MakeCard("card.queueDetail", 0, 300, out taskCard);
 
                 _taskStatsLabel = new Label
                 {
                     Dock = DockStyle.Top, Height = 34, Padding = new Padding(18, 8, 0, 0),
                     Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontBody, FontStyle.Bold),
-                    ForeColor = Theme.AccentText, Text = "任务统计：加载中..."
+                    ForeColor = Theme.AccentText, Text = "..."
                 };
                 _taskSubLabel = new Label
                 {
                     Dock = DockStyle.Top, Height = 26, Padding = new Padding(18, 4, 0, 0),
                     Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall),
-                    ForeColor = Theme.TextMuted, Text = "订阅追更：加载中..."
+                    ForeColor = Theme.TextMuted, Text = "..."
                 };
 
                 _taskGrid = new DataGridView
@@ -304,24 +326,24 @@ public sealed partial class UiMainForm
                 };
                 _taskGrid.Columns.Add(new DataGridViewTextBoxColumn
                 {
-                    HeaderText = "标题", DataPropertyName = "DisplayTitle",
+                    HeaderText = L10n.T("col.title"), DataPropertyName = "DisplayTitle",
                     AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true
                 });
                 _taskGrid.Columns.Add(new DataGridViewTextBoxColumn
                 {
-                    HeaderText = "平台", DataPropertyName = "Platform", Width = 80, ReadOnly = true
+                    HeaderText = L10n.T("col.platform"), DataPropertyName = "Platform", Width = 80, ReadOnly = true
                 });
                 _taskGrid.Columns.Add(new DataGridViewTextBoxColumn
                 {
-                    HeaderText = "状态", DataPropertyName = "Status", Width = 120, ReadOnly = true
+                    HeaderText = L10n.T("col.status"), DataPropertyName = "StatusDisplay", Width = 120, ReadOnly = true
                 });
                 _taskGrid.Columns.Add(new DataGridViewTextBoxColumn
                 {
-                    HeaderText = "进度", DataPropertyName = "ProgressText", Width = 130, ReadOnly = true
+                    HeaderText = L10n.T("col.progress"), DataPropertyName = "ProgressText", Width = 130, ReadOnly = true
                 });
                 _taskGrid.Columns.Add(new DataGridViewTextBoxColumn
                 {
-                    HeaderText = "失败原因", DataPropertyName = "Error", Width = 200, ReadOnly = true
+                    HeaderText = L10n.T("col.error"), DataPropertyName = "Error", Width = 200, ReadOnly = true
                 });
                 _taskGrid.DataSource = _queueBinding;
                 _taskGrid.CellPainting += TaskGrid_CellPainting;
@@ -333,34 +355,23 @@ public sealed partial class UiMainForm
                 };
                 SkinGrid(_taskGrid);
 
-                // 行操作按钮：取消 / 重试 / 打开保存目录
-                var taskActions = new FlowLayoutPanel
-                {
-                    Dock = DockStyle.Bottom, Height = 52, FlowDirection = FlowDirection.LeftToRight,
-                    WrapContents = false, BackColor = Theme.Surface, Padding = new Padding(14, 10, 0, 0)
-                };
-                var cancelTask = FlatButton.Secondary("取消所选", "cancel");
-                cancelTask.Width = 110; cancelTask.Margin = new Padding(0, 0, 8, 0);
-                cancelTask.Click += (_, _) => Cancel_Click(null, EventArgs.Empty);
-                var retryTask = FlatButton.Primary("重下所选", "refresh");
-                retryTask.Width = 110; retryTask.Margin = new Padding(0, 0, 8, 0);
-                retryTask.Click += (_, _) =>
-                {
-                    if (_taskGrid?.CurrentRow?.DataBoundItem is Models.DownloadItem ti) RedownloadItem(ti);
-                    else MessageBox.Show(this, "请先在下方表格选中一条任务。", "提示");
-                };
-                var openDir = FlatButton.Secondary("打开目录", "folder");
-                openDir.Width = 110;
-                openDir.Click += (_, _) => OpenFolder_Click(null, EventArgs.Empty);
-                taskActions.Controls.Add(cancelTask);
-                taskActions.Controls.Add(retryTask);
-                taskActions.Controls.Add(openDir);
-
-                taskBody.Controls.Add(taskActions);
                 taskBody.Controls.Add(_taskGrid);
                 taskBody.Controls.Add(_taskSubLabel);
                 taskBody.Controls.Add(_taskStatsLabel);
+                // Dock=Top 后加者靠上：先加队列明细，再加作者档案，档案才会显示在队列上方。
                 stack.Controls.Add(taskCard);
+
+                // 作者档案：已下载过的抖音作者头像 + 每个头像下方的「提交增量更新」按钮。
+                Panel authorCard;
+                var authorBody = MakeCard("card.authorArchive", 0, 260, out authorCard);
+                _taskAuthorPanel = new FlowLayoutPanel
+                {
+                    Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight,
+                    WrapContents = true, AutoScroll = false, BackColor = Theme.Surface,
+                    Padding = new Padding(14, 8, 14, 8)
+                };
+                authorBody.Controls.Add(_taskAuthorPanel);
+                stack.Controls.Add(authorCard);
             }
         }
         stack.Controls.Add(featureCard);
@@ -373,6 +384,17 @@ public sealed partial class UiMainForm
         page.SendToBack(); // 首页在最前
     }
 
+    /// <summary>语言切换后刷新任务中心表头（列在创建时只赋值一次）。</summary>
+    private void RefreshTaskGridHeaders()
+    {
+        if (_taskGrid == null) return;
+        if (_taskGrid.Columns.Count > 0) _taskGrid.Columns[0].HeaderText = L10n.T("col.title");
+        if (_taskGrid.Columns.Count > 1) _taskGrid.Columns[1].HeaderText = L10n.T("col.platform");
+        if (_taskGrid.Columns.Count > 2) _taskGrid.Columns[2].HeaderText = L10n.T("col.status");
+        if (_taskGrid.Columns.Count > 3) _taskGrid.Columns[3].HeaderText = L10n.T("col.progress");
+        if (_taskGrid.Columns.Count > 4) _taskGrid.Columns[4].HeaderText = L10n.T("col.error");
+    }
+
     /// <summary>刷新任务中心：统计概览 + 订阅追更摘要 + 表格数据。</summary>
     private void RefreshTaskCenter()
     {
@@ -383,7 +405,7 @@ public sealed partial class UiMainForm
         var done = items.Count(i => i.Status.Contains("完成") || i.Status.Contains("成功") || i.Status.Contains("跳过"));
         var failed = items.Count(i => i.Status.Contains("失败") || i.Status.Contains("错误") || i.Status.Contains("取消"));
         if (_taskStatsLabel != null)
-            _taskStatsLabel.Text = $"任务统计：共 {items.Count} 条  ·  等待 {waiting}  ·  进行中 {running}  ·  已完成 {done}  ·  失败/取消 {failed}";
+            _taskStatsLabel.Text = string.Format(L10n.T("task.stats"), items.Count, waiting, running, done, failed);
 
         if (_taskSubLabel != null)
         {
@@ -391,8 +413,9 @@ public sealed partial class UiMainForm
             store.Load();
             var subs = store.Entries.Where(e => e.Subscribed).ToList();
             var active = subs.Count(e => !e.Paused);
-            _taskSubLabel.Text = $"订阅追更：已订阅 {subs.Count} 位  ·  启用 {active} 位  ·  " +
-                                 (LoginStateStore.IsLoggedIn("douyin") ? "抖音已登录" : "抖音未登录（追更需登录）");
+            var loginText = LoginStateStore.IsLoggedIn("douyin")
+                ? L10n.T("task.douyinLoggedIn") : L10n.T("task.douyinLoggedOut");
+            _taskSubLabel.Text = string.Format(L10n.T("task.sub"), subs.Count, active, loginText);
         }
 
         RefreshTaskAuthors();
@@ -425,42 +448,277 @@ public sealed partial class UiMainForm
         {
             _taskAuthorPanel.Controls.Add(new Label
             {
-                Text = "  暂无已下载的抖音作者。下载完成后，作者头像会显示在这里。",
+                Text = L10n.T("task.noAuthors"),
                 ForeColor = Theme.TextMuted, AutoSize = true, Padding = new Padding(6, 12, 0, 0)
             });
             return;
         }
 
+        // 头像右上角标记：↻=点击开始追更，✓=已订阅（点击仍可立即检查新增）
+        var store = new FollowingStore();
+        store.Load();
+        var subscribed = new HashSet<string>(
+            store.Entries.Where(e => e.Subscribed).Select(e => e.SecUid),
+            StringComparer.OrdinalIgnoreCase);
+
         foreach (var author in authors)
         {
             var card = new Panel
             {
-                Size = new Size(164, 72), BackColor = Theme.SurfaceAlt,
+                Size = new Size(164, 92), BackColor = Theme.SurfaceAlt,
                 Margin = new Padding(0, 0, 8, 4)
             };
             var pic = new PictureBox
             {
-                Location = new Point(8, 8), Size = new Size(52, 52),
+                Location = new Point(8, 6), Size = new Size(44, 44),
                 SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent,
-                Image = AuthorAvatarCache.Placeholder(author.Name)
+                Image = AuthorAvatarCache.Placeholder(author.Name), Cursor = Cursors.Hand
             };
             var name = new Label
             {
-                Location = new Point(66, 12), Size = new Size(92, 22),
-                Text = author.Name, ForeColor = Theme.Text,
-                Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontBody, FontStyle.Bold)
+                Location = new Point(58, 8), Size = new Size(98, 20),
+                Text = author.Name, ForeColor = Theme.Text, Cursor = Cursors.Hand,
+                Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall, FontStyle.Bold)
             };
             var count = new Label
             {
-                Location = new Point(66, 38), Size = new Size(92, 22),
-                Text = $"已下载 {author.Count} 条", ForeColor = Theme.TextMuted,
-                Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
+                Location = new Point(58, 32), Size = new Size(98, 18),
+                Text = string.Format(L10n.T("task.authorCount"), author.Count), ForeColor = Theme.TextMuted,
+                Cursor = Cursors.Hand, Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
             };
-            card.Controls.Add(pic);
-            card.Controls.Add(name);
-            card.Controls.Add(count);
+            var isSubscribed = subscribed.Contains(author.Key);
+            var badge = new Label
+            {
+                Location = new Point(132, 6), Size = new Size(26, 18),
+                Text = isSubscribed ? "✓" : "↻", TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = isSubscribed ? Theme.SuccessText : Theme.Cyan, Cursor = Cursors.Hand,
+                Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontBody, FontStyle.Bold)
+            };
+            // 头像下方显式按钮：点击后后台抓取该作者的增量作品，日志写入全局共享底栏。
+            var chaseBtn = FlatButton.Secondary(L10n.T("btn.submitIncremental"), "refresh");
+            chaseBtn.Location = new Point(8, 56);
+            chaseBtn.Size = new Size(148, 28);
+            chaseBtn.Margin = Padding.Empty;
+            chaseBtn.Cursor = Cursors.Hand;
+
+            card.Controls.AddRange(new Control[] { pic, name, count, badge, chaseBtn });
+            badge.BringToFront();   // 角标必须盖在昵称 Label 之上，否则会被文字区域挡住
+            var hint = L10n.T("task.authorChaseHint");
+            foreach (Control c in new Control[] { pic, name, count, badge, chaseBtn })
+                _authorChaseTip.SetToolTip(c, hint);
+
+            Action chase = () => ChaseAuthorFromAvatar(author.Key, author.Name, author.Avatar);
+            pic.Click += (_, _) => chase();
+            name.Click += (_, _) => chase();
+            count.Click += (_, _) => chase();
+            badge.Click += (_, _) => chase();
+            chaseBtn.Click += (_, _) => chase();
+
             _taskAuthorPanel.Controls.Add(card);
             _ = LoadAvatarAsync(pic, author.Key, author.Avatar, author.Name);
+        }
+    }
+
+    /// <summary>
+    /// 点击任务档案作者头像：像 Douzy 一样把"已下载作者"提交为增量追更源。
+    /// 1) 自动订阅该作者；2) 用下载历史排重；3) 后台读取主页作品；4) 新增作品直接入队。
+    /// </summary>
+    private async void ChaseAuthorFromAvatar(string secUid, string name, string avatar)
+    {
+        if (_busy)
+        {
+            MessageBox.Show(this, L10n.T("msg.busy"), L10n.T("title.hint"));
+            return;
+        }
+
+        // v1.3.1：提交前先配置任务数量与画质（与 UI 原型一致）。
+        ChaseConfig chaseConfig;
+        using (var configForm = new UiChaseConfigForm(name))
+        {
+            if (configForm.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+            chaseConfig = configForm.Result;
+        }
+
+        var store = new FollowingStore();
+        store.Load();
+
+        // 老版本下载历史没有 sec_uid，作者档案按昵称聚合。
+        // 优先复用已绑定的订阅；否则让用户填一次主页链接，并回写历史，之后不再询问。
+        if (!IsSecUid(secUid))
+        {
+            var bound = store.Entries.FirstOrDefault(e =>
+                string.Equals(e.Nickname, name, StringComparison.OrdinalIgnoreCase) && IsSecUid(e.SecUid));
+            if (bound != null)
+            {
+                secUid = bound.SecUid;
+                _history.UpdateAuthorIdentity(name, secUid, avatar);
+            }
+            else
+            {
+                var url = PromptForText(L10n.T("title.bindAuthor"),
+                    string.Format(L10n.T("msg.bindAuthor"), name));
+                if (string.IsNullOrWhiteSpace(url)) return;
+                secUid = ExtractSecUid(url);
+                if (!IsSecUid(secUid))
+                {
+                    MessageBox.Show(this, L10n.T("msg.invalidProfile"), L10n.T("title.hint"));
+                    return;
+                }
+                _history.UpdateAuthorIdentity(name, secUid, avatar);
+                RefreshTaskAuthors();
+            }
+        }
+        if (string.IsNullOrWhiteSpace(secUid))
+        {
+            MessageBox.Show(this, L10n.T("msg.authorNoSecUid"), L10n.T("title.hint"));
+            return;
+        }
+        if (!VideoDownloader.Services.LoginStateStore.IsLoggedIn("douyin"))
+        {
+            var answer = MessageBox.Show(this, L10n.T("msg.loginNeeded"), L10n.T("title.loginNeeded"),
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes) return;
+            ShowLoginDialog("douyin");
+            if (!VideoDownloader.Services.LoginStateStore.IsLoggedIn("douyin")) return;
+        }
+
+        store.EnsureSubscribedFromArchive(secUid, name, avatar);
+
+        // 历史作品作为"已追更"初值，保证第一次点头像不会把已下载视频再次入队。
+        var historyIds = _history.Entries
+            .Where(e => e.Platform == "douyin" &&
+                        (string.Equals(e.AuthorSecUid, secUid, StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(e.Author, name, StringComparison.OrdinalIgnoreCase)))
+            .Select(e => e.VideoId)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .ToList();
+        store.SeedDownloadedIds(secUid, historyIds);
+        if (historyIds.Count == 0) Log("[追更] " + L10n.T("chase.noHistory"));
+
+        var title = string.Format(L10n.T("status.chasingAuthor"), name);
+        SetBusy(true, title);
+        try
+        {
+            var reader = new UiDouyinProfileForm(
+                "https://www.douyin.com/user/" + secUid, chaseConfig.Limit, null, null, "")
+            {
+                Headless = true, AutoStart = false, ShowInTaskbar = false
+            };
+            Log(title);
+            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            reader.LogLine += line => AppendBackgroundLog(line);
+            reader.Completed += async (_, _) =>
+            {
+                try { await reader.FinishHeadlessAsync(); } catch { /* ignore */ }
+
+                var freshIds = store.MarkAwemes(secUid, reader.Items.Select(i => i.Id));
+                var freshSet = new HashSet<string>(freshIds, StringComparer.OrdinalIgnoreCase);
+                var added = 0;
+                var skipped = 0;
+                foreach (var item in reader.Items)
+                {
+                    // 历史已下载 / 队列已有的一律跳过，不重复入队。
+                    if (!freshSet.Contains(item.Id) || _history.Contains("douyin", item.Id) ||
+                        IsDuplicate(item.Url, item.Id))
+                    {
+                        skipped++;
+                        continue;
+                    }
+                    var queued = ToItem(item);
+                    queued.Variants = ChooseChaseVariants(queued.Variants, chaseConfig.Quality);
+                    _queue.Add(queued);
+                    added++;
+                }
+                if (skipped > 0) Log("[追更] " + string.Format(L10n.T("chase.skipped"), skipped));
+
+                var summary = string.Format(L10n.T("msg.authorChaseDone"), name, reader.Items.Count, added);
+                Log("[完成] " + summary);
+                BeginInvoke(new Action(() =>
+                {
+                    RefreshGrids();
+                    RefreshTaskCenter();
+                    RefreshTaskAuthors();
+                    reader.Close();
+                }));
+                Log(summary);
+                StatusText.Text = summary;
+                done.TrySetResult(true);
+            };
+            await reader.StartAsync();
+            await done.Task;
+        }
+        catch (Exception ex)
+        {
+            Log(L10n.T("log.readFailed") + " " + ex.Message);
+            MessageBox.Show(this, ex.Message, L10n.T("title.readFailed"),
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    /// <summary>
+    /// 按弹层所选画质收敛 Variants。下载器最终按"最高画质"挑一路，
+    /// 所以这里只保留选定清晰度最接近的一路；原画则保持原始列表不动。
+    /// </summary>
+    private static List<VideoDownloader.Models.VideoVariant> ChooseChaseVariants(
+        List<VideoDownloader.Models.VideoVariant> variants, string quality)
+    {
+        if (string.Equals(quality, "best", StringComparison.OrdinalIgnoreCase) ||
+            !int.TryParse(quality, out var target) || variants == null || variants.Count == 0)
+            return variants;
+
+        var pick = variants
+            .Where(v => !string.IsNullOrWhiteSpace(v.Url))
+            .OrderBy(v => Math.Abs(v.ShortSide - target))
+            .ThenBy(v => v.IsH265 ? 1 : 0)
+            .ThenByDescending(v => v.Bitrate)
+            .FirstOrDefault();
+        return pick == null ? variants : new List<VideoDownloader.Models.VideoVariant> { pick };
+    }
+
+    private static bool IsSecUid(string value)
+        => !string.IsNullOrWhiteSpace(value) &&
+           System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"^[A-Za-z0-9_-]{8,}$");
+
+    private static string ExtractSecUid(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return "";
+        var m = System.Text.RegularExpressions.Regex.Match(url, @"/user/([A-Za-z0-9_-]+)");
+        return m.Success ? m.Groups[1].Value : "";
+    }
+
+    /// <summary>老历史绑定作者主页用的简易输入框（主题一致，不用系统 InputBox）。</summary>
+    private string PromptForText(string title, string label)
+    {
+        using (var form = new Form
+        {
+            Text = title, ClientSize = new Size(520, 132), StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+            BackColor = Theme.Bg, Font = Theme.FontUi, ShowInTaskbar = false
+        })
+        {
+            var tip = new Label
+            {
+                Text = label, Location = new Point(16, 14), Size = new Size(488, 36),
+                ForeColor = Theme.TextMuted, Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontSmall)
+            };
+            var input = new ThemedInput { Location = new Point(16, 52), Size = new Size(488, 36) };
+            var ok = FlatButton.Primary(L10n.T("btn.ok"), "check");
+            ok.Location = new Point(384, 94);
+            ok.Size = new Size(120, 30);
+            ok.DialogResult = System.Windows.Forms.DialogResult.OK;
+
+            var cancel = FlatButton.Secondary(L10n.T("btn.cancel"), "cancel");
+            cancel.Location = new Point(252, 94);
+            cancel.Size = new Size(120, 30);
+            cancel.DialogResult = System.Windows.Forms.DialogResult.Cancel;
+            form.Controls.AddRange(new Control[] { tip, input, ok, cancel });
+            form.AcceptButton = ok;
+            form.CancelButton = cancel;
+            return form.ShowDialog(this) == System.Windows.Forms.DialogResult.OK ? input.Text.Trim() : "";
         }
     }
 
@@ -503,14 +761,20 @@ public sealed partial class UiMainForm
         => key == "tasks" || key == "favorites" || key == "following";
 
     private static string ActionButtonText(string key)
-        => key == "tasks" ? "刷新任务状态"
-         : key == "favorites" ? "读取喜欢 / 收藏"
-         : "打开订阅管理";
+        => key == "tasks" ? L10n.T("action.refreshTasks")
+         : key == "favorites" ? L10n.T("action.readFavorites")
+         : L10n.T("action.openFollowing");
 
     private static string ManagedListHint(string key)
-        => key == "tasks" ? "实时显示队列进度、状态与失败明细，并提供取消 / 重试 / 打开目录。"
-         : key == "favorites" ? "打开抖音“喜欢/收藏”页，页面内签名通道读取作品并加入队列。"
-         : "同步关注列表、订阅博主、备注与增量追更（对齐 Douzy subscriptions）。";
+        => key == "tasks" ? L10n.T("hint.tasks")
+         : key == "favorites" ? L10n.T("hint.favorites")
+         : L10n.T("hint.following");
+
+    private static string VersionInfoText()
+        => string.Format(L10n.T("settings.versionInfo"),
+            VideoDownloader.Services.AppVersion.Display,
+            VideoDownloader.Services.AppVersion.Released,
+            VideoDownloader.Services.BrowserSession.GlobalCookieCount());
 
     /// <summary>
     /// 任务中心：刷新任务视图；订阅关注：打开订阅管理窗口；
@@ -538,8 +802,8 @@ public sealed partial class UiMainForm
                 }
                 if (added > 0)
                 {
-                    Log($"订阅追更：新增 {added} 条到下载队列");
-                    StatusText.Text = $"订阅追更新增 {added} 条";
+                    Log(string.Format(L10n.T("log.subscriptionAdded"), added));
+                    StatusText.Text = string.Format(L10n.T("status.subscriptionAdded"), added);
                     RefreshGrids();
                 }
             });
@@ -548,13 +812,13 @@ public sealed partial class UiMainForm
 
         if (_busy)
         {
-            MessageBox.Show(this, "当前有任务正在执行，请稍后再试。", "提示");
+            MessageBox.Show(this, L10n.T("msg.busy"), L10n.T("title.hint"));
             return;
         }
         if (!VideoDownloader.Services.LoginStateStore.IsLoggedIn("douyin"))
         {
             var answer = MessageBox.Show(this,
-                "读取喜欢 / 收藏需要先登录抖音。现在打开登录窗口吗？\n（登录一次后 Cookie 全软件生效，无需重复登录）", "需要登录",
+                L10n.T("msg.loginNeeded"), L10n.T("title.loginNeeded"),
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (answer != DialogResult.Yes) return;
             ShowLoginDialog("douyin");
@@ -576,7 +840,7 @@ public sealed partial class UiMainForm
             targetUrl = "https://www.douyin.com/user/self?showTab=follow";
         }
 
-        SetBusy(true, "读取列表...");
+        SetBusy(true, L10n.T("status.reading"));
         try
         {
             // 后台读取：WebView2 隐藏运行，抓取过程实时推送到 MDI 日志窗口。
@@ -590,9 +854,9 @@ public sealed partial class UiMainForm
                 AutoStart = false,
                 ShowInTaskbar = false
             };
-            var logForm = MdiShell.Open(new UiLiveLogForm("读取列表", reader.RequestStop));
+            Log(L10n.T("status.reading"));
             var done = new TaskCompletionSource<bool>();
-            reader.LogLine += line => logForm.Append(line);
+            reader.LogLine += line => AppendBackgroundLog(line);
             reader.Completed += async (_, _) =>
             {
                 try { await reader.FinishHeadlessAsync(); } catch { /* ignore */ }
@@ -603,12 +867,11 @@ public sealed partial class UiMainForm
                     _queue.Add(ToItem(entry));
                     added++;
                 }
-                var summary = $"共 {reader.Items.Count} 条，新增 {added} 条";
-                logForm.Append("[完成] " + summary);
-                logForm.MarkFinished(summary);
+                var summary = string.Format(L10n.T("summary.read"), reader.Items.Count, added);
+                Log(string.Format(L10n.T("log.completed"), summary));
                 BeginInvoke(new Action(() => { RefreshGrids(); reader.Close(); }));
-                Log("列表读取完成：" + summary);
-                StatusText.Text = $"新增 {added} 条到下载队列";
+                Log(string.Format(L10n.T("log.readDone"), summary));
+                StatusText.Text = string.Format(L10n.T("status.added"), added);
                 done.TrySetResult(true);
             };
             await reader.StartAsync();
@@ -616,8 +879,8 @@ public sealed partial class UiMainForm
         }
         catch (Exception ex)
         {
-            Log("读取列表失败：" + ex.Message);
-            MessageBox.Show(this, ex.Message, "读取失败");
+            Log(string.Format(L10n.T("log.readFailed"), ex.Message));
+            MessageBox.Show(this, ex.Message, L10n.T("msg.readFailed"));
         }
         finally
         {
@@ -632,63 +895,20 @@ public sealed partial class UiMainForm
     }
 
     private static string SubtitleFor(string key)
-    {
-        switch (key)
-        {
-            case "douyin": return "无水印视频 / 图集 / 音乐  ·  内置浏览器解析";
-            case "bilibili": return "B 站视频 / 合集  ·  支持高清画质";
-            case "youtube": return "YouTube 视频 / Shorts / 字幕 / MP3";
-            case "x": return "X (Twitter) 媒体  ·  需登录";
-            case "tiktok": return "TikTok 视频  ·  内置浏览器解析";
-            case "telegram": return "Telegram 频道 / 群组媒体";
-            case "tasks": return "查看下载任务、进度与失败明细";
-            case "favorites": return "收藏夹与喜欢的作品";
-            case "following": return "关注的博主更新自动下载";
-            case "settings": return "下载、网络与外观设置";
-            default: return "粘贴链接，开始下载";
-        }
-    }
+        => L10n.T("page." + key + ".subtitle");
 
-    private static string FeatureTitleFor(string key)
-        => key == "home" ? "关于首页" : "功能说明";
+    private static string FeatureTitleKeyFor(string key)
+        => key == "home" ? "page.about" : "card.features";
 
     private static string FeaturesFor(string key)
-    {
-        switch (key)
-        {
-            case "douyin":
-                return "• 单条 / 批量链接解析，内置浏览器绕过风控\n• 作者主页作品列表、收藏与喜欢\n• 最高画质 / 1080P / 720P / 仅音频 MP3\n• 断点续传：中断后从已下载部分继续";
-            case "xiaohongshu":
-                return "• 笔记 / 视频链接解析与下载\n• 扫码登录 Cookie 全局复用，避免重复登录\n• 内置浏览器可见即可解析\n• 由 yt-dlp 提供解析与下载能力";
-            case "bilibili":
-                return "• 视频、合集、UP 主主页批量下载\n• 1080P 高清（需登录 Cookie）\n• 按发布时间 / 标题关键词筛选\n• 由 yt-dlp 提供解析与下载能力";
-            case "youtube":
-                return "• 视频 / Shorts / 播放列表下载\n• 字幕与 MP3 音频提取\n• YouTube 账号登录后解锁受限内容\n• 由 yt-dlp 提供解析与下载能力（需 yt-dlp 插件支持）";
-            case "x":
-                return "• Post 媒体下载、批量链接队列\n• X 账号登录后下载受限内容\n• 由 yt-dlp 提供下载能力（依赖第三方插件）";
-            case "tiktok":
-                return "• TikTok 视频解析与下载\n• 内置浏览器绕过访问限制\n• 可配置代理（见设置）";
-            case "telegram":
-                return "• 频道 / 群组媒体下载\n• 扫码登录 Telegram 账号\n• 由 yt-dlp 提供解析与下载能力";
-            case "tasks":
-                return "• 首页底部的下载队列即为实时任务视图\n• 每条视频独立进度条，可取消 / 重新下载\n• 历史记录页保留已完成的作品，支持一键重下";
-            case "favorites":
-                return "• 抖音收藏夹 / 喜欢的作品列表读取需登录\n• 登录后在首页选择“作者主页”模式读取\n• Cookie 由“登录获取 Cookie”窗口自动导出";
-            case "following":
-                return "• 读取关注列表中博主的最新作品\n• 与历史记录排重，仅下载新增内容\n• 复用页面签名通道，与收藏/喜欢同源";
-            case "settings":
-                return "• 保存目录：在首页底部设置，自动记忆\n• Cookie 源：浏览器 / cookies.txt / 登录获取\n• 工具（yt-dlp、ffmpeg）首次运行自动下载";
-            default:
-                return "• 粘贴单条链接或多条链接开始下载\n• 支持抖音、B站、YouTube、X 等平台\n• 画质筛选、标题关键词、发布时间过滤";
-        }
-    }
+        => L10n.T("page." + key + ".features");
 
     /// <summary>
     /// 创建一张带标题栏的卡片，返回内容容器供调用方填充。
     /// 关键：标题栏与内容体必须用独立容器隔开，否则调用方后加的 Dock=Top 控件
     /// 会抢到标题栏上方（WinForms 中 Dock=Top 后加者更靠上），造成图文错位。
     /// </summary>
-    private static Panel MakeCard(string title, int width, int height, out Panel card)
+    private Panel MakeCard(string titleKey, int width, int height, out Panel card)
     {
         card = new Panel
         {
@@ -700,10 +920,11 @@ public sealed partial class UiMainForm
 
         var titleBar = new Label
         {
-            Text = "  " + title, Dock = DockStyle.Top, Height = 38,
+            Text = "  " + L10n.T(titleKey), Dock = DockStyle.Top, Height = 38,
             Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontBody, FontStyle.Bold),
             ForeColor = Theme.AccentText, BackColor = Theme.SurfaceAlt, Tag = "surfacealt"
         };
+        BindText(titleBar, () => "  " + L10n.T(titleKey));
         var body = new Panel
         {
             Dock = DockStyle.Fill, BackColor = Theme.Surface, Tag = "surface",

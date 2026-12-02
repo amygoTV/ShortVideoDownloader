@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
 using System.Windows.Forms;
 using VideoDownloader.UI;
 
@@ -26,14 +27,24 @@ public sealed partial class UiMainForm
     private readonly Dictionary<string, FlatButton> _pageLoginButtons = new Dictionary<string, FlatButton>();
     private readonly Dictionary<string, Panel> _pages = new Dictionary<string, Panel>();
     private readonly Dictionary<string, NavButton> _navButtons = new Dictionary<string, NavButton>();
+    // 页面文本绑定：创建时用中文占位，语言切换时统一按 L10n 重新求值。
+    // 用 Func<string> 而非字符串，能同时覆盖「固定词条」和「带数量/版本号的动态文本」。
+    private readonly Dictionary<Control, Func<string>> _locBindings = new Dictionary<Control, Func<string>>();
+    private readonly Dictionary<ThemedCombo, Func<ComboOption[]>> _locComboBindings =
+        new Dictionary<ThemedCombo, Func<ComboOption[]>>();
     // 收藏页的列表类型选择器（喜欢 / 收藏 / 合集），RunManagedList 读取其选中项
     private ThemedCombo _favoriteTabCombo;
+    // 任务档案头像追更提示（ToolTip 必须长期持有，不能是局部变量）
+    private readonly ToolTip _authorChaseTip = new ToolTip { AutoPopDelay = 8000, InitialDelay = 350 };
     // 任务中心：共享首页队列数据源，展示进度/状态/失败明细
     private DataGridView _taskGrid;
     private Label _taskStatsLabel;
     private Label _taskSubLabel;
     private FlowLayoutPanel _taskAuthorPanel;
     private string _currentPage = "home";
+    // 命令行自检专用：自检模拟点击语言菜单时必须只改内存语言，不能把测试语言写入 settings.ini。
+    // 真实用户点击仍会正常保存偏好。
+    internal static bool SuppressLanguageSave;
 
     // 平台色
     private static readonly Color NavDouyin = Color.FromArgb(0xFE, 0x2C, 0x55);
@@ -81,10 +92,11 @@ public sealed partial class UiMainForm
         var topBar = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme.Elevated, Tag = "elevated" };
         var logo = new Label
         {
-            Text = "  ◆  " + Theme.AppName, Dock = DockStyle.Left, Width = 190,
+            Text = "  ◆  " + L10n.T("app.name"), Dock = DockStyle.Left, Width = 190,
             Font = Theme.FontLogo, ForeColor = Theme.Cyan,
             TextAlign = ContentAlignment.MiddleLeft
         };
+        BindText(logo, () => "  ◆  " + L10n.T("app.name"));
         _topPageTitle = new Label
         {
             Text = "  " + L10n.T("nav.home"), Dock = DockStyle.Fill, Font = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold),
@@ -104,7 +116,7 @@ public sealed partial class UiMainForm
         _languageButton.LanguageSelected += code =>
         {
             L10n.Set(code);
-            L10n.Save();
+            if (!SuppressLanguageSave) L10n.Save();
             RefreshLanguage();
         };
         // 右侧不重复品牌名（左侧 logo 已展示），改为展示当前页面的操作提示
@@ -146,8 +158,32 @@ public sealed partial class UiMainForm
         _shellBody.Controls.Add(_contentPanel);
         _shellBody.Controls.Add(_navPanel);
 
+        // ── 全局运行日志底栏 ──
+        // 日志不属于任何页面：切换侧边导航时始终可见，后台任务的实时日志所有页面共享。
+        // 必须最后 Add（Dock=Bottom 后加者优先贴边），这样日志横跨整个工作区底部。
+        var logDock = new Panel
+        {
+            Dock = DockStyle.Bottom, Height = 140, BackColor = Theme.Elevated,
+            Padding = new Padding(10, 6, 10, 8), Tag = "elevated"
+        };
+        var logTitle = new Label
+        {
+            Text = "  " + L10n.T("card.log"), Dock = DockStyle.Top, Height = 24,
+            Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontBody, FontStyle.Bold),
+            ForeColor = Theme.AccentText, BackColor = Color.Transparent
+        };
+        BindText(logTitle, () => "  " + L10n.T("card.log"));
+        LogBox.Dock = DockStyle.Fill;
+        // Dock=Fill 先 Add 才能填满标题栏以下的区域。
+        logDock.Controls.Add(LogBox);
+        logDock.Controls.Add(logTitle);
+        _shellBody.Controls.Add(logDock);
+
         shell.Controls.Add(_shellBody);
         shell.Controls.Add(topBar);
+
+        // 首屏就填好任务统计与作者档案，避免第一次进任务中心看到空白
+        RefreshTaskCenter();
     }
 
     /// <summary>创建平台/管理页面（实现在 Shell.Pages.cs）。</summary>
@@ -201,6 +237,7 @@ public sealed partial class UiMainForm
             Text = L10n.T("status.local") + "\n" + L10n.T("status.data"), Dock = DockStyle.Fill,
             ForeColor = Theme.TextMuted, Font = new Font("Microsoft YaHei UI", Theme.Metrics.FontCaption)
         };
+        BindText(statusText, () => L10n.T("status.local") + "\n" + L10n.T("status.data"));
         foot.Controls.Add(statusText);
         foot.Controls.Add(statusIcon);
         _navPanel.Controls.Add(foot);
@@ -217,6 +254,9 @@ public sealed partial class UiMainForm
         if (_topPageTitle != null) _topPageTitle.Text = "  " + title;
         foreach (var kv in _navButtons)
             kv.Value.Active = kv.Key == key;
+
+        // 任务中心的数据源是共享队列与历史，进入页面时实时刷新一次
+        if (key == "tasks") RefreshTaskCenter();
     }
 
     // ───────────────── 明暗主题（实时生效） ─────────────────
@@ -297,10 +337,58 @@ public sealed partial class UiMainForm
 
         UpdateTopBarTexts();
 
-        // 首页控件文本（平台/管理页为说明性内容，保持创建时语言）
+        // 首页控件文本 + 所有平台/管理页的文本绑定（v1.2.4：此前只刷首页，页面副标题一直停留中文）
         RefreshHomeTexts();
+        RefreshBoundTexts();
         RefreshLoginStates();
+        RefreshTaskGridHeaders();
+        foreach (var item in _queue) item.RaiseStatusLocalizationChanged();
+        RefreshTaskCenter();
         ApplyTheme();
+        MdiShell.Host?.RefreshLanguage();
+    }
+
+    /// <summary>注册一个随语言实时刷新的文本绑定。</summary>
+    private void BindText(Control control, Func<string> text)
+    {
+        if (control == null || text == null) return;
+        _locBindings[control] = text;
+        control.Text = text();
+    }
+
+    /// <summary>注册一个随语言实时刷新的下拉选项绑定。</summary>
+    private void BindCombo(ThemedCombo combo, Func<ComboOption[]> options)
+    {
+        if (combo == null || options == null) return;
+        _locComboBindings[combo] = options;
+        combo.SetOptions(options());
+    }
+
+    /// <summary>重新求值所有页面文本绑定；下拉框保留当前选中项。</summary>
+    private void RefreshBoundTexts()
+    {
+        foreach (var kv in _locBindings.ToArray())
+        {
+            if (kv.Key.IsDisposed) { _locBindings.Remove(kv.Key); continue; }
+            kv.Key.Text = kv.Value();
+        }
+        foreach (var kv in _locComboBindings.ToArray())
+        {
+            if (kv.Key.IsDisposed) { _locComboBindings.Remove(kv.Key); continue; }
+            var selected = kv.Key.SelectedTag;
+            kv.Key.SetOptions(kv.Value(), selected);
+        }
+    }
+
+    /// <summary>平台登录状态文本（多语言）。</summary>
+    private static string LoginStatusText(string platformKey)
+    {
+        if (!VideoDownloader.Services.LoginStateStore.IsLoggedIn(platformKey))
+            return L10n.T("login.loggedOut");
+        var last = VideoDownloader.Services.LoginStateStore.LastLogin(platformKey);
+        return last.HasValue
+            ? string.Format(L10n.T("login.loggedInAt"), last.Value.ToString("yyyy-MM-dd HH:mm"))
+            : L10n.T("login.loggedIn");
     }
 
     /// <summary>刷新各平台导航按钮与平台页的登录状态显示。</summary>
@@ -314,14 +402,14 @@ public sealed partial class UiMainForm
                 btn.LoginState = loggedIn;
             if (_pageLoginLabels.TryGetValue(def.Key, out var label))
             {
-                label.Text = "  ● " + VideoDownloader.Services.LoginStateStore.StatusText(def.Key);
+                label.Text = "  ● " + LoginStatusText(def.Key);
                 label.ForeColor = loggedIn ? Theme.Success : Theme.TextMuted;
             }
             if (_pageLoginButtons.TryGetValue(def.Key, out var loginBtn))
             {
-                loginBtn.Text = loggedIn ? "已登录" : "登录获取 Cookie";
+                loginBtn.Text = loggedIn ? L10n.T("login.loggedIn") : L10n.T("btn.login");
                 loginBtn.Enabled = !loggedIn && !_busy;
-                loginBtn.AccessibleName = def.Text + (loggedIn ? "已登录" : "登录获取 Cookie");
+                loginBtn.AccessibleName = def.Text + loginBtn.Text;
             }
         }
     }

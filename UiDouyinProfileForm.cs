@@ -46,16 +46,20 @@ public sealed class UiDouyinProfileForm : Form
     for (var i = 0; i < paths.length; i++) { if (u.indexOf(paths[i]) >= 0) { return true; } }
     return false;
   }
-  function send(t) { try { window.chrome.webview.postMessage({ type: 'aweme', body: t }); } catch (e) { } }
+  // v1.2.7：必须把请求 URL 一起回传，否则合集/详情接口会被误判成作品列表，
+  // 其 has_more=0 会在作品接口返回前把读取提前掐断（追更读到 0 条的根因）。
+  function send(t, u) { try { window.chrome.webview.postMessage({ type: 'aweme', body: t, url: String(u || '') }); } catch (e) { } }
   var origFetch = window.fetch;
   if (origFetch) {
     window.fetch = function () {
       var p = origFetch.apply(this, arguments);
       try {
         var a = arguments[0];
-        var url = (a && a.url) ? a.url : a;
-        if (match(String(url))) {
-          p.then(function (r) { return r.clone().text(); }).then(send).catch(function () { });
+        var url = String((a && a.url) ? a.url : a);
+        if (match(url)) {
+          p.then(function (r) { return r.clone().text(); })
+           .then(function (text) { send(text, url); })
+           .catch(function () { });
         }
       } catch (e) { }
       return p;
@@ -63,21 +67,53 @@ public sealed class UiDouyinProfileForm : Form
   }
   var origOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url) {
-    this.__svdUrl = url;
+    this.__svdUrl = String(url || '');
     return origOpen.apply(this, arguments);
   };
   var origSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function () {
-    if (match(String(this.__svdUrl))) {
-      this.addEventListener('load', function () { try { send(this.responseText); } catch (e) { } });
+    if (match(String(this.__svdUrl || ''))) {
+      var self = this;
+      this.addEventListener('load', function () {
+        try { send(self.responseText, self.__svdUrl); } catch (e) { }
+      });
     }
     return origSend.apply(this, arguments);
   };
 })();";
 
+    /// <summary>主页加载后主动切到“作品”标签，触发 aweme/post 列表请求。</summary>
+    private const string ActivatePostTabScript = @"
+(function () {
+  try {
+    var sels = ['[data-e2e=""user-tab""]', '[data-e2e=""user-tab-post""]', '[role=""tab""]', '.tab-item'];
+    for (var i = 0; i < sels.length; i++) {
+      var els = document.querySelectorAll(sels[i]);
+      for (var j = 0; j < els.length; j++) {
+        var t = (els[j].innerText || els[j].textContent || '').trim();
+        if (t === '作品' || t.indexOf('作品') >= 0 || t === 'Posts') {
+          els[j].click();
+          return 'clicked:' + sels[i];
+        }
+      }
+    }
+  } catch (e) { }
+  return 'no-tab';
+})();";
+
     private const string ScrollScript = @"
 (function () {
   try {
+    // 作品列表有时要点「加载更多 / 查看更多」才继续翻页
+    var btns = document.querySelectorAll('button,div,span,a');
+    for (var b = 0; b < btns.length && b < 400; b++) {
+      var txt = (btns[b].innerText || btns[b].textContent || '').trim();
+      if (txt === '加载更多' || txt === '查看更多' || txt === '更多作品' || txt === 'Load more') {
+        if (btns[b].click) { btns[b].click(); break; }
+      }
+    }
+    var list = document.querySelector('[data-e2e=""scroll-list""]');
+    if (list) { try { list.scrollTop = list.scrollHeight; } catch (e) { } }
     var se = document.scrollingElement || document.documentElement;
     var h = Math.max(se ? se.scrollHeight : 0, document.body ? document.body.scrollHeight : 0);
     window.scrollTo(0, h);
@@ -117,6 +153,8 @@ public sealed class UiDouyinProfileForm : Form
     private bool _tickBusy;
     private int _idleRounds;
     private int _lastCount;
+    private readonly TaskCompletionSource<bool> _navReady =
+        new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>页面加载完成后自动开始滚动读取（用于自检）。</summary>
     public bool AutoStart { get; set; }
@@ -193,7 +231,27 @@ public sealed class UiDouyinProfileForm : Form
     public async Task StartAsync()
     {
         if (!_initialized) await InitializeAsync();
-        if (_initialized) StartReading();
+        if (!_initialized) return;
+
+        // 后台追更不能抢跑：必须等主页真的加载完，并主动切到“作品”标签，
+        // 否则页面还在渲染框架就滚动，作品接口尚未发出，读取会空转后被误判到底。
+        if (Headless)
+        {
+            await Task.WhenAny(_navReady.Task, Task.Delay(15000));
+            await ActivatePostTabAsync();
+            await Task.Delay(800);
+        }
+        StartReading();
+    }
+
+    private async Task ActivatePostTabAsync()
+    {
+        try
+        {
+            var result = await _browser.CoreWebView2.ExecuteScriptAsync(ActivatePostTabScript);
+            Line("TAB " + result);
+        }
+        catch (Exception ex) { Line("TAB fail " + ex.Message); }
     }
 
     /// <summary>后台读取完成/停止时导出 Cookie，不重复触发 Completed。</summary>
@@ -226,7 +284,17 @@ public sealed class UiDouyinProfileForm : Form
             core.NavigationCompleted += OnNavigationCompleted;
             core.NewWindowRequested += (_, args) => args.Handled = true;
 
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(HookScript);
+            // 首次在隐藏窗体里初始化 WebView2 时，脚本注入偶发长时间无响应。
+            // 超时后不阻塞：WebResourceResponseReceived 本身也会捕获作品接口响应。
+            try
+            {
+                var hook = core.AddScriptToExecuteOnDocumentCreatedAsync(HookScript);
+                if (await Task.WhenAny(hook, Task.Delay(10000)) == hook)
+                    await hook;
+                else
+                    Line("HOOK timeout; fallback to response capture");
+            }
+            catch (Exception ex) { Line("HOOK fail " + ex.Message); }
 
             _initialized = true;
             _browser.Source = new Uri(_profileUrl);
@@ -249,6 +317,7 @@ public sealed class UiDouyinProfileForm : Form
     {
         var url = _browser.Source?.ToString() ?? "";
         Line($"NAV success={e.IsSuccess} status={e.WebErrorStatus} url={url}");
+        _navReady.TrySetResult(true);
         if (!e.IsSuccess)
         {
             SetStatus("页面加载失败：" + e.WebErrorStatus);
@@ -271,7 +340,16 @@ public sealed class UiDouyinProfileForm : Form
             var body = message["body"];
             if (body == null || body.Type != JTokenType.String) return;
             var json = body.Value<string>() ?? "";
-            Line($"MSG aweme body={json.Length}");
+            var url = message["url"]?.Value<string>() ?? "";
+            Line($"MSG aweme url={url} body={json.Length}");
+            // 只认作品列表接口。合集/喜欢/详情等接口的 has_more 与作品列表无关，
+            // 误解析会在作品接口返回前触发 StopReading，导致追更读到 0 条。
+            if (url.IndexOf(DouyinAwemeParser.PostApiPath, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                // 兼容旧 Hook 未回传 URL：只有确实含 aweme_list 的响应才按作品列表处理。
+                if (!string.IsNullOrEmpty(url) ||
+                    json.IndexOf("\"aweme_list\"", StringComparison.Ordinal) < 0) return;
+            }
             ParseAwemeList(json);
         }
         catch (Exception ex) { Line("MSG fail " + ex.Message); }
@@ -374,7 +452,7 @@ public sealed class UiDouyinProfileForm : Form
             if (_items.Count == _lastCount) _idleRounds++;
             else { _idleRounds = 0; _lastCount = _items.Count; }
 
-            if (_idleRounds >= 6)
+            if (_idleRounds >= 12)
             {
                 StopReading("连续多次滚动没有新作品，可能已到底，或需要在页面里登录。");
                 _ = RefreshLoginHintAsync();

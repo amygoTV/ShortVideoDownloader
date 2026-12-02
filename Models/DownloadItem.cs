@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using VideoDownloader.UI;
 
 namespace VideoDownloader.Models;
 
@@ -59,8 +60,40 @@ public sealed class DownloadItem : INotifyPropertyChanged
     public string Status
     {
         get => _status;
-        set => Set(ref _status, value);
+        set
+        {
+            if (Set(ref _status, value))
+                OnPropertyChanged(nameof(StatusDisplay));
+        }
     }
+
+    /// <summary>
+    /// 状态的显示文本。内部 Status 保持中文（业务逻辑与历史记录依赖它），
+    /// 表格只绑定本属性，切换语言时只需通知 StatusDisplay 变化。
+    /// </summary>
+    public string StatusDisplay
+    {
+        get
+        {
+            var s = _status ?? "";
+            if (s.StartsWith("等待（已下载过）", StringComparison.Ordinal)) return L10n.T("status.waitingDownloaded");
+            if (s.StartsWith("跳过(已下载)", StringComparison.Ordinal)) return L10n.T("status.skippedDownloaded");
+            if (s.StartsWith("跳过(筛选)", StringComparison.Ordinal)) return L10n.T("status.skippedFilter");
+            if (s.StartsWith("信息读取失败", StringComparison.Ordinal)) return L10n.T("status.infoFailed");
+            if (s.StartsWith("未解析", StringComparison.Ordinal)) return L10n.T("status.unparsed");
+            if (s.StartsWith("下载中", StringComparison.Ordinal)) return L10n.T("status.downloading");
+            if (s.StartsWith("等待", StringComparison.Ordinal)) return L10n.T("status.waiting");
+            if (s.IndexOf("取消", StringComparison.Ordinal) >= 0) return L10n.T("status.cancelled");
+            if (s.IndexOf("失败", StringComparison.Ordinal) >= 0 || s.IndexOf("错误", StringComparison.Ordinal) >= 0)
+                return L10n.T("status.failed");
+            if (s.IndexOf("完成", StringComparison.Ordinal) >= 0 || s.IndexOf("成功", StringComparison.Ordinal) >= 0)
+                return L10n.T("status.completed");
+            return s;
+        }
+    }
+
+    /// <summary>语言切换后通知绑定表格重绘状态列。</summary>
+    public void RaiseStatusLocalizationChanged() => OnPropertyChanged(nameof(StatusDisplay));
 
     public double Progress
     {

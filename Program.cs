@@ -35,6 +35,9 @@ internal static class Program
 
         // 单例运行：命令行自检不参与，避免并行测试互相抢占。
         var commandMode = args.Length > 0 && args[0].StartsWith("--", StringComparison.Ordinal);
+        // 自检会模拟点击语言菜单，必须禁止把测试语言写回 settings.ini。
+        // v1.2.9 只去掉了 LangGuiSelfTestAsync 里的 Save，仍漏掉主窗体 LanguageSelected 回调里的 Save。
+        if (commandMode) UiMainForm.SuppressLanguageSave = true;
         if (!commandMode && !SingleInstance.TryAcquire())
         {
             SingleInstance.Forward(args);
@@ -92,6 +95,22 @@ internal static class Program
             return;
         }
 
+        // 页面文案覆盖自检：VideoDownloader.exe --lang-pages-selftest
+        // 切到 en/ja/ko 后遍历主窗体全部文本，确认没有创建时写死的中文残留。
+        if (args.Length >= 1 && args[0].Equals("--lang-pages-selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = Run(LangPagesSelfTestAsync());
+            return;
+        }
+
+        // 头像追更自检：VideoDownloader.exe --author-chase-selftest
+        // 验证"历史作品排重 + 新增作品判定 + 自动订阅"这条纯数据链路。
+        if (args.Length >= 1 && args[0].Equals("--author-chase-selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = AuthorChaseSelfTest();
+            return;
+        }
+
         // 预置工具：VideoDownloader.exe --prepare-tools
         if (args.Any(a => string.Equals(a, "--prepare-tools", StringComparison.OrdinalIgnoreCase)))
         {
@@ -111,6 +130,15 @@ internal static class Program
         {
             var seconds = args.Length >= 3 && int.TryParse(args[2], out var p) ? p : 40;
             Environment.ExitCode = Run(DouyinTestAsync(args[1], seconds));
+            return;
+        }
+
+        // 抖音主页后台读取自检：--douyin-headless-test <主页链接> [秒数]
+        // 与任务档案头像追更走完全相同的 Headless 路径，验证作品接口读取。
+        if (args.Length >= 2 && args[0].Equals("--douyin-headless-test", StringComparison.OrdinalIgnoreCase))
+        {
+            var seconds = args.Length >= 3 && int.TryParse(args[2], out var hp) ? hp : 45;
+            Environment.ExitCode = Run(DouyinHeadlessTestAsync(args[1], seconds));
             return;
         }
 
@@ -240,6 +268,60 @@ internal static class Program
     }
 
     /// <summary>
+    /// 头像追更自检（v1.2.6）：纯数据链路，不依赖网络。
+    /// 验证自动订阅、历史作品排重、重复检查不重复入队，以及相关多语言词条存在。
+    /// </summary>
+    private static int AuthorChaseSelfTest()
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-author-chase-selftest.log");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            File.WriteAllText(logPath, "");
+            var failures = new List<string>();
+            var dataPath = Path.Combine(Path.GetTempPath(),
+                "svd-author-chase-" + Guid.NewGuid().ToString("N") + ".json");
+
+            var store = new FollowingStore(dataPath);
+            store.Load();
+            store.EnsureSubscribedFromArchive("sec-test-001", "测试作者", "http://avatar.test/a.png");
+            store.SeedDownloadedIds("sec-test-001", new[] { "old-1", "old-2", "" });
+
+            var fresh = store.MarkAwemes("sec-test-001", new[] { "old-1", "new-1", "old-2", "new-2", "new-1" });
+            Write("first fresh=" + string.Join(",", fresh));
+            if (fresh.Count != 2 || !fresh.Contains("new-1") || !fresh.Contains("new-2"))
+                failures.Add("首次追更应只新增 new-1/new-2，实际：" + string.Join(",", fresh));
+
+            var entry = store.Entries.FirstOrDefault(e => e.SecUid == "sec-test-001");
+            if (entry == null) failures.Add("未创建订阅条目");
+            else
+            {
+                if (!entry.Subscribed || entry.Paused) failures.Add("头像追更后订阅未开启或被暂停");
+                if (entry.Nickname != "测试作者") failures.Add("作者昵称未写入");
+                if (entry.Avatar != "http://avatar.test/a.png") failures.Add("作者头像未写入");
+                if (!entry.DownloadedIds.Contains("old-1")) failures.Add("历史作品未写入排重集合");
+            }
+
+            var again = store.MarkAwemes("sec-test-001", new[] { "old-1", "new-1", "new-2" });
+            Write("second fresh=" + string.Join(",", again));
+            if (again.Count != 0) failures.Add("重复追更不应产生新增，实际：" + string.Join(",", again));
+
+            foreach (var key in new[]
+            {
+                "task.authorChaseHint", "msg.authorNoSecUid", "status.chasingAuthor", "msg.authorChaseDone",
+                "title.bindAuthor", "msg.bindAuthor", "msg.invalidProfile", "btn.ok"
+            })
+                if (string.Equals(L10n.T(key), key, StringComparison.Ordinal))
+                    failures.Add("缺少多语言词条：" + key);
+
+            try { File.Delete(dataPath); } catch { /* ignore */ }
+            Write(failures.Count == 0 ? "OK" : "FAIL " + string.Join(" | ", failures));
+            return failures.Count == 0 ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    /// <summary>
     /// 多语言切换 GUI 级自检（v1.2.1）：
     /// 在真实 WinForms 消息循环里，用真实鼠标消息（WM_LBUTTONDOWN/UP）点击弹层列表项，
     /// 走与用户实际点击完全相同的路径，重复 3 轮 × 5 种语言。
@@ -267,9 +349,10 @@ internal static class Program
             menu.LanguageSelected += code =>
             {
                 selected.Add(code);
-                // 模拟主窗体的真实回调：改语言 + 刷新界面
+                // 模拟主窗体的真实回调：改语言 + 刷新界面。
+                // 注意：自检绝不能调用 L10n.Save()，否则最后测到的语言（ko）
+                // 会写回 settings.ini，用户下次打开软件就变成韩文（v1.2.9 修复）。
                 UI.L10n.Set(code);
-                UI.L10n.Save();
                 host.Text = UI.L10n.T("app.title");
                 host.Invalidate(true);
             };
@@ -318,6 +401,80 @@ internal static class Program
             return failures.Count == 0 ? 0 : 1;
         }
         catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    /// <summary>
+    /// 页面文案覆盖自检（v1.2.4）：v1.2.3 及以前 RefreshLanguage 只刷首页，
+    /// 平台页/任务中心/设置页的副标题、卡片标题、按钮、表头都是创建时写死的中文。
+    /// 本自检切到 en/ja/ko 后遍历主窗体全部文本与表头，确认这些中文残留已消失。
+    /// </summary>
+    private static async Task<int> LangPagesSelfTestAsync()
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-lang-pages-selftest.log");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        var forbidden = new[]
+        {
+            "查看下载任务", "进度与失败明细", "功能说明", "快速开始", "登录获取 Cookie",
+            "快捷键", "版本与更新", "立即检查", "更新日志", "作者档案", "队列明细",
+            "任务统计", "订阅追更", "列表类型", "取消所选", "重下所选", "刷新任务状态",
+            "读取喜欢 / 收藏", "打开订阅管理", "下载引导", "回首页下载", "失败原因",
+            "这是作者主页链接", "请先粘贴视频链接", "没有识别到有效链接", "请选择保存目录",
+            "请先在队列里勾选", "全部处理完成", "正在取消", "准备下载", "队列已清空"
+        };
+        try
+        {
+            File.WriteAllText(logPath, "");
+            var host = new UiMdiHostForm();
+            host.Show();
+            await Task.Delay(1500);
+            var main = host.MainForm;
+            if (main == null) { Write("FAIL 未创建主工作区"); host.Close(); return 1; }
+
+            UI.LanguageMenu menu = null;
+            var pending = new Stack<Control>();
+            pending.Push(main);
+            while (pending.Count > 0 && menu == null)
+            {
+                var c = pending.Pop();
+                if (c is UI.LanguageMenu lm) { menu = lm; break; }
+                foreach (Control child in c.Controls) pending.Push(child);
+            }
+            if (menu == null) { Write("FAIL 未找到 LanguageMenu"); host.Close(); return 1; }
+
+            var failures = new HashSet<string>(StringComparer.Ordinal);
+            // 索引 2/3/4 = en / ja / ko；zh-TW 本就含中文，不参与残留检测。
+            foreach (var i in new[] { 2, 3, 4 })
+            {
+                menu.SelectIndex(i);
+                await Task.Delay(280);
+                var texts = new List<string>();
+                CollectUiTexts(main, texts);
+                Write($"LANG {UI.L10n.Codes[i]} texts={texts.Count}");
+                foreach (var text in texts)
+                    foreach (var bad in forbidden)
+                        if (text.IndexOf(bad, StringComparison.Ordinal) >= 0)
+                            failures.Add($"{UI.L10n.Codes[i]} 残留中文「{bad}」于「{text}」");
+            }
+
+            menu.SelectIndex(0);
+            await Task.Delay(200);
+            Write(failures.Count == 0 ? "OK" : "FAIL " + string.Join(" | ", failures));
+            host.Close();
+            return failures.Count == 0 ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    private static void CollectUiTexts(Control root, List<string> texts)
+    {
+        foreach (Control c in root.Controls)
+        {
+            if (!string.IsNullOrEmpty(c.Text)) texts.Add(c.Text);
+            if (c is DataGridView grid)
+                foreach (DataGridViewColumn col in grid.Columns)
+                    if (!string.IsNullOrEmpty(col.HeaderText)) texts.Add(col.HeaderText);
+            CollectUiTexts(c, texts);
+        }
     }
 
     /// <summary>
@@ -705,6 +862,34 @@ internal static class Program
             Write("JSON " + jsonPath + " " + window.LastJson.Length + " chars");
         }
         catch (Exception ex) { Write("JSON FAIL " + ex.Message); }
+        try { window.Close(); } catch { /* ignore */ }
+        return window.Items.Count > 0 ? 0 : 1;
+    }
+
+    private static async Task<int> DouyinHeadlessTestAsync(string url, int seconds)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-douyin-headless-test.log");
+        try { File.WriteAllText(logPath, ""); } catch { /* ignore */ }
+        void Write(string line)
+        {
+            try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { /* ignore */ }
+        }
+
+        Write("URL " + url);
+        var window = new UiDouyinProfileForm(url, 100, null, null, "")
+        {
+            Headless = true, AutoStart = false, ShowInTaskbar = false
+        };
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.LogLine += Write;
+        window.Completed += (_, _) => done.TrySetResult(true);
+        await window.StartAsync();
+
+        var finished = await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(seconds)));
+        Write($"RESULT items={window.Items.Count} images={window.ImagePostCount} filtered={window.FilteredCount}");
+        foreach (var item in window.Items.Take(10))
+            Write($"ITEM {item.Id} | {item.Published:yyyy-MM-dd} | {item.Author} | variants={item.Variants.Count} | {item.Title}");
+        Write(finished == done.Task ? "OK stopped" : "TIMEOUT");
         try { window.Close(); } catch { /* ignore */ }
         return window.Items.Count > 0 ? 0 : 1;
     }

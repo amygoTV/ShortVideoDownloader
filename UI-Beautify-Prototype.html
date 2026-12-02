@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>短视频下载器 · 界面美化原型</title>
+<style>
+  :root{
+    --bg:#070B14; --bg2:#0C1322; --panel:rgba(19,27,45,.78); --panel2:rgba(14,21,36,.9);
+    --panel-solid:#111A2C; --border:rgba(126,164,224,.16); --border-strong:rgba(126,164,224,.3);
+    --text:#E9F0FC; --muted:#8796B2; --faint:#5D6B85;
+    --cyan:#29D9EE; --violet:#9A6BFF; --green:#43D69B; --red:#FF6B8A; --amber:#FFC86B;
+    --r:16px; --r-sm:10px; --shadow:0 20px 60px rgba(0,0,0,.38);
+    --font:"Microsoft YaHei UI","PingFang SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+  }
+  html[data-theme="light"]{
+    --bg:#EEF3FB; --bg2:#E6EDF8; --panel:rgba(255,255,255,.84); --panel2:rgba(255,255,255,.94);
+    --panel-solid:#FFFFFF; --border:rgba(40,70,120,.14); --border-strong:rgba(40,70,120,.28);
+    --text:#16243D; --muted:#5F7091; --faint:#8B99B2;
+    --cyan:#0B9FB8; --violet:#7245E6; --green:#159C73; --red:#D94A68; --amber:#B77B12;
+    --shadow:0 18px 48px rgba(38,64,110,.16);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:var(--font); color:var(--text); background:var(--bg); min-height:100vh; overflow:hidden;
+    background-image:radial-gradient(900px 520px at 8% -8%,rgba(41,217,238,.13),transparent 62%),
+                     radial-gradient(760px 520px at 98% 4%,rgba(154,107,255,.13),transparent 60%),
+                     radial-gradient(600px 500px at 50% 110%,rgba(41,217,238,.06),transparent 65%);
+  }
+  button,select,input{font-family:inherit}
+  button{cursor:pointer;border:0;color:inherit}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ---------- 布局骨架 ---------- */
+  .app{display:flex;height:100vh;min-height:560px}
+  .sidebar{
+    width:200px;flex:none;display:flex;flex-direction:column;
+    background:linear-gradient(180deg,rgba(14,21,38,.96),rgba(9,14,26,.96));
+    border-right:1px solid var(--border);backdrop-filter:blur(18px);z-index:5;
+  }
+  html[data-theme="light"] .sidebar{background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(244,248,255,.95))}
+  .brand{height:74px;display:flex;align-items:center;gap:11px;padding:0 20px;border-bottom:1px solid var(--border)}
+  .brand-mark{
+    width:36px;height:36px;border-radius:11px;flex:none;
+    background:linear-gradient(140deg,var(--cyan),var(--violet));
+    box-shadow:0 0 24px rgba(41,217,238,.35);display:grid;place-items:center;color:#fff;font-size:19px;
+  }
+  .brand-name{font-weight:800;letter-spacing:.3px;font-size:15px;line-height:1.15}
+  .brand-name small{display:block;font-size:10px;color:var(--faint);font-weight:600;letter-spacing:1.4px;margin-top:3px}
+  .nav{flex:1;overflow-y:auto;padding:18px 12px}
+  .nav-group{font-size:10px;letter-spacing:1.5px;color:var(--faint);font-weight:800;margin:16px 10px 6px;padding-left:2px}
+  .nav-group:first-child{margin-top:0}
+  .nav-item{
+    width:100%;display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:9px;
+    background:transparent;color:var(--muted);font-size:12.5px;font-weight:600;text-align:left;
+    position:relative;transition:.24s ease;margin-bottom:2px;
+  }
+  .nav-item .ico{width:19px;height:19px;flex:none;opacity:.9}
+  /* .picon 同时带 platform 类，会被通用 .platform 徽章规则的 padding:3px 8px 命中；
+     19px 方块的内容区被压成 3px 宽，13px 的 SVG 居中后向右溢出 5px，图形看着整体偏右。
+     这里必须显式清零 padding。 */
+  .nav-item .ico.platform{border-radius:5px;color:#fff;display:grid;place-items:center;opacity:1;overflow:hidden;padding:0}
+  .nav-item .ico.platform svg{width:13px;height:13px;display:block}
+  .nav-item:hover{color:var(--text);background:rgba(126,164,224,.08);transform:translateX(2px)}
+  .nav-item.active{color:var(--text);background:rgba(126,164,224,.13);box-shadow:inset 0 0 0 1px var(--border)}
+  .nav-item.active::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:4px;background:var(--accent,var(--cyan));box-shadow:0 0 12px var(--accent,var(--cyan))}
+  .nav-item.active .ico.platform{box-shadow:0 0 0 1px rgba(255,255,255,.2)}
+  .nav-item .badge{margin-left:auto;font-size:10px;padding:2px 7px;border-radius:20px;background:rgba(67,214,155,.16);color:var(--green);font-weight:800}
+  .side-foot{border-top:1px solid var(--border);padding:14px 18px;font-size:11px;color:var(--faint);line-height:1.7}
+  .side-foot b{color:var(--green);font-weight:700}
+  .dot-live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);margin-right:6px}
+
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{
+    height:74px;flex:none;display:flex;align-items:center;gap:16px;padding:0 26px;
+    border-bottom:1px solid var(--border);background:var(--panel2);backdrop-filter:blur(18px);z-index:4;
+  }
+  .page-title{font-size:18px;font-weight:800;letter-spacing:.2px}
+  .page-title span{color:var(--cyan)}
+  .page-sub{font-size:11px;color:var(--faint);margin-top:3px}
+  .top-actions{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .icon-btn,.ghost-btn{
+    height:36px;padding:0 13px;border-radius:9px;border:1px solid var(--border);
+    background:rgba(126,164,224,.06);color:var(--muted);font-size:12px;font-weight:700;
+    display:inline-flex;align-items:center;gap:7px;transition:.2s;
+  }
+  .icon-btn:hover,.ghost-btn:hover{color:var(--text);border-color:var(--border-strong);background:rgba(126,164,224,.12)}
+  .ghost-btn.primary{border-color:rgba(41,217,238,.45);color:var(--cyan);background:rgba(41,217,238,.09)}
+  select.lang{
+    height:36px;border-radius:9px;border:1px solid var(--border);background:var(--panel-solid);
+    color:var(--text);padding:0 9px;font-size:12px;font-weight:700;outline:none;
+  }
+  .avatar{
+    width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;
+    background:linear-gradient(140deg,var(--cyan),var(--violet));box-shadow:0 0 0 2px rgba(255,255,255,.08)
+  }
+
+  .content{flex:1;overflow-y:auto;padding:22px 26px 30px}
+  .page{display:none;animation:rise .38s cubic-bezier(.2,.8,.2,1) both}
+  .page.active{display:block}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+  /* ---------- 通用卡片 ---------- */
+  .card{
+    background:var(--panel);border:1px solid var(--border);border-radius:var(--r);
+    backdrop-filter:blur(16px);box-shadow:var(--shadow);margin-bottom:18px;overflow:hidden;
+  }
+  .card-head{
+    height:47px;display:flex;align-items:center;gap:10px;padding:0 18px;
+    border-bottom:1px solid var(--border);background:linear-gradient(90deg,rgba(41,217,238,.06),transparent 60%);
+  }
+  .card-head h2{font-size:13px;font-weight:800;letter-spacing:.2px}
+  .card-head .hint{font-size:11px;color:var(--faint);margin-left:6px}
+  .card-head .spacer{flex:1}
+  .card-body{padding:16px 18px}
+  .pill{font-size:10px;font-weight:800;padding:4px 9px;border-radius:20px;border:1px solid var(--border);color:var(--muted)}
+  .pill.cyan{color:var(--cyan);border-color:rgba(41,217,238,.35);background:rgba(41,217,238,.08)}
+  .pill.violet{color:var(--violet);border-color:rgba(154,107,255,.35);background:rgba(154,107,255,.08)}
+
+  /* ---------- 首页 ---------- */
+  .hero{
+    display:flex;gap:18px;align-items:center;padding:20px 22px;border-radius:var(--r);
+    background:linear-gradient(120deg,rgba(41,217,238,.12),rgba(154,107,255,.1) 55%,rgba(19,27,45,.7));
+    border:1px solid rgba(41,217,238,.22);margin-bottom:18px;position:relative;overflow:hidden;
+  }
+  .hero::after{content:"";position:absolute;right:-40px;top:-60px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(154,107,255,.24),transparent 68%)}
+  .hero h1{font-size:20px;font-weight:800;margin-bottom:6px}
+  .hero p{font-size:12px;color:var(--muted);line-height:1.65;max-width:580px}
+  .hero .hero-actions{margin-left:auto;display:flex;gap:9px;z-index:1}
+  .btn{
+    height:38px;padding:0 17px;border-radius:9px;font-size:12px;font-weight:800;transition:.22s;display:inline-flex;align-items:center;gap:7px;
+  }
+  .btn.primary{background:linear-gradient(120deg,var(--cyan),var(--violet));color:#06121C;box-shadow:0 8px 24px rgba(41,217,238,.25)}
+  .btn.primary:hover{filter:brightness(1.12);transform:translateY(-1px)}
+  .btn.secondary{border:1px solid var(--border-strong);background:rgba(126,164,224,.07);color:var(--text)}
+  .btn.secondary:hover{background:rgba(126,164,224,.14)}
+  .field{
+    width:100%;height:42px;border-radius:10px;border:1px solid var(--border);background:var(--panel2);
+    color:var(--text);padding:0 13px;font-size:12px;outline:none;transition:.2s;
+  }
+  .field:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(41,217,238,.1)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .row .grow{flex:1;min-width:220px}
+  .chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}
+  .chip{
+    padding:7px 13px;border-radius:8px;border:1px solid var(--border);font-size:11px;font-weight:700;
+    color:var(--muted);background:rgba(126,164,224,.05);transition:.2s;
+  }
+  .chip.active{color:var(--cyan);border-color:rgba(41,217,238,.45);background:rgba(41,217,238,.1)}
+  .chip:hover{color:var(--text)}
+  .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px;margin-top:13px}
+  .lbl{font-size:11px;color:var(--faint);font-weight:700;margin-bottom:6px;display:block}
+  .two-col{display:grid;grid-template-columns:1.35fr 1fr;gap:18px}
+
+  /* ---------- 任务中心：统计 ---------- */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:13px;margin-bottom:18px}
+  .stat{
+    border:1px solid var(--border);border-radius:14px;padding:15px 16px;background:var(--panel);
+    backdrop-filter:blur(12px);position:relative;overflow:hidden;transition:.25s;
+  }
+  .stat:hover{transform:translateY(-2px);border-color:var(--border-strong)}
+  .stat::after{content:"";position:absolute;right:-12px;top:-12px;width:70px;height:70px;border-radius:50%;background:radial-gradient(circle,var(--glow),transparent 70%);opacity:.7}
+  .stat .k{font-size:11px;color:var(--muted);font-weight:700}
+  .stat .v{font-size:25px;font-weight:800;margin-top:7px;letter-spacing:-.5px}
+  .stat .v small{font-size:11px;color:var(--faint);font-weight:600;margin-left:3px}
+  .stat .trend{font-size:10px;color:var(--green);margin-top:6px;font-weight:700}
+
+  /* ---------- 作者档案 ---------- */
+  .author-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
+  .author{
+    border:1px solid var(--border);border-radius:13px;padding:12px;background:rgba(126,164,224,.045);
+    text-align:center;position:relative;transition:.25s;
+  }
+  .author:hover{transform:translateY(-3px);border-color:rgba(41,217,238,.4);box-shadow:0 12px 28px rgba(0,0,0,.22)}
+  .author .ava{
+    width:52px;height:52px;border-radius:50%;margin:0 auto 9px;display:grid;place-items:center;
+    font-size:17px;font-weight:800;color:#fff;position:relative;box-shadow:0 0 0 3px rgba(255,255,255,.06)
+  }
+  .author .mark{
+    position:absolute;right:-3px;bottom:-3px;width:19px;height:19px;border-radius:50%;background:var(--panel-solid);
+    border:1px solid var(--border-strong);display:grid;place-items:center;font-size:10px;color:var(--green);font-weight:900
+  }
+  .author .nm{font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .author .ct{font-size:10px;color:var(--faint);margin:4px 0 11px}
+  .btn-chase{
+    width:100%;height:31px;border-radius:8px;font-size:11px;font-weight:800;
+    border:1px solid rgba(41,217,238,.32);background:rgba(41,217,238,.08);color:var(--cyan);transition:.2s;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  }
+  .btn-chase:hover{background:linear-gradient(120deg,rgba(41,217,238,.2),rgba(154,107,255,.16));box-shadow:0 0 18px rgba(41,217,238,.15)}
+  .btn-chase:disabled{opacity:.65;cursor:wait}
+  .spinner{width:11px;height:11px;border-radius:50%;border:2px solid rgba(41,217,238,.3);border-top-color:var(--cyan);animation:spin .7s linear infinite;display:none}
+  .btn-chase.loading .spinner{display:block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ---------- 队列表格 ---------- */
+  .table{width:100%;border-collapse:collapse;font-size:11px}
+  .table th{
+    text-align:left;padding:11px 12px;color:var(--faint);font-size:10px;letter-spacing:.6px;font-weight:800;
+    border-bottom:1px solid var(--border);white-space:nowrap;background:rgba(126,164,224,.035)
+  }
+  .table td{padding:11px 12px;border-bottom:1px solid rgba(126,164,224,.07);vertical-align:middle}
+  .table tr:last-child td{border-bottom:0}
+  .table tbody tr{transition:.18s}
+  .table tbody tr:hover{background:rgba(41,217,238,.045)}
+  .cbox{width:15px;height:15px;accent-color:var(--cyan);cursor:pointer;vertical-align:middle}
+  .title-cell{font-weight:700;max-width:290px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .title-cell small{display:block;color:var(--faint);font-weight:500;margin-top:3px}
+  .platform{font-size:10px;font-weight:800;padding:3px 8px;border-radius:6px;border:1px solid var(--border)}
+  .platform.dy{color:var(--red);border-color:rgba(255,107,138,.3);background:rgba(255,107,138,.08)}
+  .platform.bili{color:var(--cyan);border-color:rgba(41,217,238,.3);background:rgba(41,217,238,.08)}
+  .platform.xhs{color:var(--amber);border-color:rgba(255,200,107,.3);background:rgba(255,200,107,.08)}
+  .status{font-size:10px;font-weight:800;display:inline-flex;align-items:center;gap:5px}
+  .status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+  .status.wait{color:var(--muted)} .status.run{color:var(--cyan)} .status.done{color:var(--green)} .status.fail{color:var(--red)}
+  .bar{height:5px;border-radius:5px;background:rgba(126,164,224,.13);overflow:hidden;min-width:80px}
+  .bar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,var(--cyan),var(--violet));transition:width .4s ease}
+  .tbl-tools{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border)}
+
+  /* ---------- 全局日志底栏 ---------- */
+  .logdock{
+    height:186px;flex:none;border-top:1px solid var(--border-strong);background:var(--panel2);
+    backdrop-filter:blur(18px);display:flex;flex-direction:column;z-index:3;
+    box-shadow:0 -10px 34px rgba(0,0,0,.16);
+  }
+  .log-head{height:38px;flex:none;display:flex;align-items:center;gap:9px;padding:0 20px;border-bottom:1px solid var(--border)}
+  .log-head h3{font-size:11px;font-weight:800;letter-spacing:.5px}
+  .log-head .count{font-size:10px;color:var(--faint)}
+  .log-head .spacer{flex:1}
+  .log-body{flex:1;overflow-y:auto;padding:9px 20px 12px;font-family:var(--mono);font-size:11px;line-height:1.75}
+  .log-line{display:flex;gap:10px;animation:fadeIn .25s ease both}
+  .log-line .t{color:var(--faint);flex:none}
+  .log-line .tag{flex:none;font-weight:700;min-width:52px}
+  .log-line .msg{color:var(--muted)}
+  .tag.info{color:var(--cyan)} .tag.ok{color:var(--green)} .tag.warn{color:var(--amber)} .tag.err{color:var(--red)}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+  /* ---------- 收藏 / 设置 ---------- */
+  .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:13px}
+  .media{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:rgba(126,164,224,.04);transition:.25s}
+  .media:hover{transform:translateY(-2px);border-color:var(--border-strong)}
+  .thumb{height:96px;position:relative;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:800;letter-spacing:1px}
+  .thumb.one{background:linear-gradient(135deg,#0E7490,#22D3EE)} .thumb.two{background:linear-gradient(135deg,#6D28D9,#A78BFA)}
+  .thumb.three{background:linear-gradient(135deg,#BE123C,#FB7185)} .thumb.four{background:linear-gradient(135deg,#047857,#34D399)}
+  .thumb span{background:rgba(0,0,0,.28);padding:4px 9px;border-radius:6px}
+  .media .meta{padding:10px 12px;font-size:11px;font-weight:700}
+  .media .meta small{display:block;color:var(--faint);font-weight:500;margin-top:4px}
+  .set-row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid rgba(126,164,224,.07)}
+  .set-row:last-child{border-bottom:0}
+  .set-row .info{flex:1}
+  .set-row .info b{display:block;font-size:12px;margin-bottom:4px}
+  .set-row .info small{font-size:11px;color:var(--faint)}
+  .switch{width:40px;height:22px;border-radius:20px;background:rgba(126,164,224,.2);position:relative;transition:.25s;flex:none}
+  .switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.25s}
+  .switch.on{background:linear-gradient(90deg,var(--cyan),var(--violet))}
+  .switch.on::after{left:21px}
+
+  /* ---------- 平台登录管理（侧边栏布局） ---------- */
+  .login-center{display:flex;justify-content:center;padding-top:8px}
+  .login-card{
+    width:100%;max-width:460px;border:1px solid var(--border);border-radius:18px;
+    background:var(--panel);backdrop-filter:blur(16px);box-shadow:var(--shadow);
+    padding:34px 34px 30px;text-align:center;position:relative;overflow:hidden;
+  }
+  .login-card::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--accent,var(--cyan))}
+  .login-card::after{content:"";position:absolute;right:-50px;top:-60px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,var(--glow,rgba(41,217,238,.14)),transparent 70%)}
+  .lc-logo{
+    width:78px;height:78px;border-radius:22px;margin:0 auto 16px;display:grid;place-items:center;
+    color:#fff;position:relative;z-index:1;box-shadow:0 12px 30px rgba(0,0,0,.28)
+  }
+  .lc-logo svg{width:42px;height:42px;display:block}
+  .lc-name{font-size:20px;font-weight:900;position:relative;z-index:1}
+  .lc-domain{font-size:11px;color:var(--faint);margin-top:5px;position:relative;z-index:1}
+  .lc-state{
+    display:inline-block;margin-top:12px;font-size:11px;font-weight:800;padding:5px 14px;border-radius:20px;position:relative;z-index:1
+  }
+  .lc-state.on{color:var(--green);background:rgba(67,214,155,.13);border:1px solid rgba(67,214,155,.32)}
+  .lc-state.off{color:var(--amber);background:rgba(255,200,107,.1);border:1px solid rgba(255,200,107,.3)}
+  .lc-info{display:flex;gap:0;margin:24px 0;padding:16px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);position:relative;z-index:1}
+  .lc-info div{flex:1;min-width:0}
+  .lc-info div+div{border-left:1px solid var(--border)}
+  .lc-info small{display:block;font-size:10px;color:var(--faint);margin-bottom:6px;font-weight:700}
+  .lc-info b{font-size:11px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+  .lc-info b.ok{color:var(--green)}
+  .lc-actions{display:flex;gap:10px;justify-content:center;position:relative;z-index:1}
+  .lc-actions .btn{height:42px;padding:0 20px;font-size:12px}
+  .lc-actions .btn.flat{background:transparent;color:var(--muted);border-color:var(--border)}
+  .lc-actions .btn:disabled{opacity:.6;cursor:wait}
+  .lc-tip{margin-top:22px;font-size:11px;color:var(--muted);line-height:1.7;position:relative;z-index:1}
+
+  /* ---------- 追更配置弹层 ---------- */
+  .modal-mask{
+    position:fixed;inset:0;z-index:60;background:rgba(4,8,16,.66);backdrop-filter:blur(6px);
+    display:flex;align-items:center;justify-content:center;padding:20px;
+    opacity:0;pointer-events:none;transition:opacity .24s;
+  }
+  .modal-mask.show{opacity:1;pointer-events:auto}
+  .modal{
+    width:100%;max-width:470px;border:1px solid var(--border-strong);border-radius:18px;
+    background:var(--panel-solid);box-shadow:0 30px 80px rgba(0,0,0,.5);overflow:hidden;
+    transform:translateY(14px) scale(.98);transition:transform .28s cubic-bezier(.2,.8,.2,1);
+  }
+  .modal-mask.show .modal{transform:none}
+  .modal-head{padding:20px 22px 16px;border-bottom:1px solid var(--border);position:relative}
+  .modal-head h3{font-size:16px;font-weight:900;display:flex;align-items:center;gap:10px}
+  .modal-head h3 .mini{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:900;color:#fff}
+  .modal-head p{font-size:11px;color:var(--muted);margin-top:7px;line-height:1.6}
+  .modal-close{position:absolute;right:16px;top:16px;width:28px;height:28px;border-radius:8px;background:transparent;color:var(--muted);font-size:17px;line-height:1}
+  .modal-close:hover{background:rgba(126,164,224,.1);color:var(--text)}
+  .modal-body{padding:18px 22px}
+  .field{margin-bottom:18px}
+  .field-label{font-size:11px;font-weight:800;color:var(--muted);margin-bottom:9px;letter-spacing:.3px}
+  .opts{display:flex;flex-wrap:wrap;gap:7px}
+  .opt{
+    padding:8px 13px;border-radius:9px;border:1px solid var(--border);background:rgba(126,164,224,.05);
+    color:var(--muted);font-size:11px;font-weight:700;transition:.18s;
+  }
+  .opt:hover{border-color:var(--border-strong);color:var(--text)}
+  .opt.sel{
+    color:var(--text);border-color:rgba(41,217,238,.5);
+    background:linear-gradient(120deg,rgba(41,217,238,.16),rgba(154,107,255,.12));
+    box-shadow:inset 0 0 0 1px rgba(41,217,238,.18);
+  }
+  .modal-note{
+    font-size:11px;color:var(--muted);line-height:1.7;padding:11px 13px;border-radius:10px;
+    background:rgba(41,217,238,.06);border:1px solid rgba(41,217,238,.16);
+  }
+  .modal-note b{color:var(--cyan);font-weight:800}
+  .modal-foot{
+    display:flex;justify-content:flex-end;gap:10px;padding:14px 22px 18px;border-top:1px solid var(--border)
+  }
+  .modal-foot .btn{height:38px;padding:0 18px;font-size:12px}
+
+  /* ---------- toast ---------- */
+  .toast{
+    position:fixed;right:26px;bottom:204px;z-index:50;min-width:220px;max-width:330px;
+    padding:13px 16px;border-radius:12px;background:var(--panel-solid);border:1px solid rgba(67,214,155,.4);
+    box-shadow:0 16px 44px rgba(0,0,0,.32);font-size:12px;font-weight:700;display:flex;gap:9px;align-items:center;
+    transform:translateY(16px);opacity:0;pointer-events:none;transition:.3s cubic-bezier(.2,.8,.2,1);
+  }
+  .toast.show{transform:none;opacity:1}
+  .toast .ic{color:var(--green);font-size:16px}
+
+  @media(max-width:1100px){.stats{grid-template-columns:repeat(2,1fr)}.two-col{grid-template-columns:1fr}}
+  @media(max-width:820px){
+    .app{flex-direction:column}
+    .sidebar{width:100%;height:auto;flex:none;border-right:0;border-bottom:1px solid var(--border)}
+    .brand{height:56px}
+    .nav{display:flex;gap:4px;overflow-x:auto;padding:8px 10px}
+    .nav-group,.side-foot{display:none}
+    .nav-item{width:auto;white-space:nowrap;padding:8px 11px;margin:0}
+    .nav-item .ico{width:15px;height:15px}
+    .nav-item .badge{display:none}
+    .topbar{height:60px;padding:0 14px}
+    .page-sub{display:none}
+    .top-actions .icon-btn span{display:none}
+    .content{padding:14px}
+    .hero{flex-direction:column;align-items:flex-start}
+    .hero .hero-actions{margin-left:0}
+    .logdock{height:150px}
+    .toast{bottom:166px;right:14px}
+    .login-card{padding:28px 20px 24px}
+    .lc-logo{width:66px;height:66px;font-size:25px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">◆</div>
+      <div class="brand-name">短视频下载器<small>SHORT VIDEO STUDIO</small></div>
+    </div>
+    <nav class="nav">
+      <div class="nav-group" data-i18n="nav.workspace">工作区</div>
+      <button class="nav-item active" data-page="home" style="--accent:#29D9EE">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v3h16v-3"/></svg>
+        <span data-i18n="nav.home">下载中心</span>
+      </button>
+      <div class="nav-group" data-i18n="nav.platform">平台</div>
+      <button class="nav-item" data-page="douyin" style="--accent:#FE2C55">
+        <span class="ico platform picon" data-picon="dy" style="background:#FE2C55"></span><span data-i18n="nav.douyin">抖音</span>
+      </button>
+      <button class="nav-item" data-page="xiaohongshu" style="--accent:#FF2444">
+        <span class="ico platform picon" data-picon="xhs" style="background:#FF2444"></span><span data-i18n="nav.xiaohongshu">小红书</span>
+      </button>
+      <button class="nav-item" data-page="bilibili" style="--accent:#00A1D6">
+        <span class="ico platform picon" data-picon="bili" style="background:#00A1D6"></span><span data-i18n="nav.bilibili">哔哩哔哩</span>
+      </button>
+      <button class="nav-item" data-page="youtube" style="--accent:#FF0000">
+        <span class="ico platform picon" data-picon="youtube" style="background:#FF0000"></span><span data-i18n="nav.youtube">YouTube</span>
+      </button>
+      <button class="nav-item" data-page="x" style="--accent:#E7E9EA">
+        <span class="ico platform picon" data-picon="x" style="background:#111;color:#fff"></span><span data-i18n="nav.x">X (Twitter)</span>
+      </button>
+      <button class="nav-item" data-page="tiktok" style="--accent:#25F4EE">
+        <span class="ico platform picon" data-picon="tiktok" style="background:#25F4EE;color:#111"></span><span data-i18n="nav.tiktok">TikTok</span>
+      </button>
+      <button class="nav-item" data-page="telegram" style="--accent:#2AABEE">
+        <span class="ico platform picon" data-picon="telegram" style="background:#2AABEE"></span><span data-i18n="nav.telegram">Telegram</span>
+      </button>
+      <div class="nav-group" data-i18n="nav.manage">管理</div>
+      <button class="nav-item" data-page="tasks" style="--accent:#9A6BFF">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h10M7 17h6"/></svg>
+        <span data-i18n="nav.tasks">任务中心</span><span class="badge">12</span>
+      </button>
+      <button class="nav-item" data-page="favorites" style="--accent:#FF5FA2">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20s-7-4.5-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.5-7 10-7 10z"/></svg>
+        <span data-i18n="nav.favorites">收藏与喜欢</span>
+      </button>
+      <button class="nav-item" data-page="following" style="--accent:#FFC86B">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M17 8h4M19 6v4"/></svg>
+        <span data-i18n="nav.following">订阅关注</span>
+      </button>
+      <button class="nav-item" data-page="settings" style="--accent:#8796B2">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 00-.1-1.1l2-1.6-2-3.4-2.4.9a7 7 0 00-1.9-1.1L14.3 3H9.7l-.3 2.7a7 7 0 00-1.9 1.1l-2.4-.9-2 3.4 2 1.6A7 7 0 005 12c0 .4 0 .7.1 1.1l-2 1.6 2 3.4 2.4-.9c.6.5 1.2.8 1.9 1.1l.3 2.7h4.6l.3-2.7c.7-.3 1.3-.6 1.9-1.1l2.4.9 2-3.4-2-1.6c.1-.4.1-.7.1-1.1z"/></svg>
+        <span data-i18n="nav.settings">设置</span>
+      </button>
+    </nav>
+    <div class="side-foot"><span class="dot-live"></span><b data-i18n="foot.online">本地运行</b><br><span data-i18n="foot.data">数据保存在本机</span></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <div class="page-title" id="pageTitle"><span>◆</span> <span data-i18n="nav.home">下载中心</span></div>
+        <div class="page-sub" id="pageSub" data-i18n="sub.home">粘贴链接，开始下载</div>
+      </div>
+      <div class="top-actions">
+        <button class="ghost-btn primary" id="startBtn"><span>▶</span><span data-i18n="btn.start">开始下载</span></button>
+        <button class="icon-btn" id="themeBtn" title="切换主题"><span id="themeIcon">◐</span><span data-i18n="btn.theme">主题</span></button>
+        <select class="lang" id="langSel">
+          <option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option>
+          <option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option>
+        </select>
+        <div class="avatar">ME</div>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- 首页 -->
+      <section class="page active" id="page-home">
+        <div class="hero">
+          <div>
+            <h1 data-i18n="hero.title">一站式短视频采集工作台</h1>
+            <p data-i18n="hero.desc">支持单链接、批量链接与作者主页；一次登录，全站 Cookie 复用。所有读取任务在后台执行，日志在全页面共享。</p>
+          </div>
+          <div class="hero-actions">
+            <button class="btn primary" id="addBtn">＋ <span data-i18n="btn.add">加入队列</span></button>
+            <button class="btn secondary" id="browserBtn">◎ <span data-i18n="btn.browser">内置浏览器</span></button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 data-i18n="card.input">下载任务</h2><span class="hint" data-i18n="hint.input">支持抖音 / B站 / 小红书等</span></div>
+          <div class="card-body">
+            <div class="chips">
+              <button class="chip active" data-mode="single" data-i18n="mode.single">单链接</button>
+              <button class="chip" data-mode="batch" data-i18n="mode.batch">批量链接</button>
+              <button class="chip" data-mode="author" data-i18n="mode.author">作者主页</button>
+            </div>
+            <input class="field" id="urlInput" placeholder="https://www.douyin.com/video/...">
+            <div class="form-grid">
+              <div><label class="lbl" data-i18n="field.quality">画质</label><input class="field" value="最高画质" readonly></div>
+              <div><label class="lbl" data-i18n="field.max">最多条数</label><input class="field" value="不限量" readonly></div>
+              <div><label class="lbl" data-i18n="field.keyword">标题关键词</label><input class="field" placeholder="可选"></div>
+              <div><label class="lbl" data-i18n="field.login">登录状态</label><input class="field" value="● 抖音已登录" readonly></div>
+            </div>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head"><h2 data-i18n="card.queue">下载队列</h2><span class="spacer"></span><span class="pill cyan" data-i18n="pill.live">实时</span></div>
+            <div id="homeQueue"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2 data-i18n="card.stat">今日概览</h2></div>
+            <div class="card-body">
+              <div class="row"><div class="stat" style="flex:1;--glow:rgba(41,217,238,.3)"><div class="k" data-i18n="stat.today">今日下载</div><div class="v" id="todayCount">24<small data-i18n="unit.item">条</small></div><div class="trend">↑ 18%</div></div>
+              <div class="stat" style="flex:1;--glow:rgba(154,107,255,.3)"><div class="k" data-i18n="stat.authors">已归档作者</div><div class="v">8<small data-i18n="unit.person">位</small></div><div class="trend" style="color:var(--violet)" data-i18n="trend.new">+2 本周</div></div></div>
+              <p style="font-size:11px;color:var(--muted);line-height:1.8;margin-top:15px" data-i18n="overview.tip">提示：在任务中心点头像下方的「提交增量更新」，即可后台追更该作者的新作品。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 任务中心 -->
+      <section class="page" id="page-tasks">
+        <div class="stats">
+          <div class="stat" style="--glow:rgba(41,217,238,.3)"><div class="k" data-i18n="stat.total">任务总数</div><div class="v">12<small data-i18n="unit.item">条</small></div><div class="trend" data-i18n="trend.stable">实时同步</div></div>
+          <div class="stat" style="--glow:rgba(255,200,107,.3)"><div class="k" data-i18n="stat.wait">等待中</div><div class="v">5<small data-i18n="unit.item">条</small></div></div>
+          <div class="stat" style="--glow:rgba(154,107,255,.3)"><div class="k" data-i18n="stat.running">进行中</div><div class="v">2<small data-i18n="unit.item">条</small></div></div>
+          <div class="stat" style="--glow:rgba(67,214,155,.3)"><div class="k" data-i18n="stat.done">已完成</div><div class="v" id="doneCount">5<small data-i18n="unit.item">条</small></div><div class="trend" data-i18n="trend.today">今日 +3</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 data-i18n="card.author">作者档案（已下载抖音作者）</h2>
+            <span class="hint" data-i18n="hint.author">点击头像或下方按钮，后台追更新增作品</span>
+            <span class="spacer"></span><span class="pill violet" data-i18n="pill.archive">8 位作者</span>
+          </div>
+          <div class="card-body">
+            <div class="author-grid" id="authorGrid"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2 data-i18n="card.queueDetail">队列明细（实时）</h2><span class="spacer"></span><span class="pill cyan" data-i18n="pill.live">实时</span></div>
+          <div class="tbl-tools">
+            <input type="checkbox" class="cbox" id="checkAll">
+            <span style="font-size:11px;color:var(--muted)" data-i18n="check.all">全选</span>
+            <span class="spacer" style="flex:1"></span>
+            <span class="pill" id="selInfo" data-i18n="check.none">未选择</span>
+          </div>
+          <div id="taskQueue"></div>
+        </div>
+      </section>
+
+      <!-- 收藏 -->
+      <section class="page" id="page-favorites">
+        <div class="card">
+          <div class="card-head"><h2 data-i18n="card.favlist">喜欢 / 收藏 / 合集</h2><span class="spacer"></span><button class="ghost-btn primary" id="readFav">↻ <span data-i18n="btn.read">后台读取</span></button></div>
+          <div class="card-body">
+            <div class="chips"><button class="chip active" data-fav="like" data-i18n="fav.like">喜欢</button><button class="chip" data-fav="collect" data-i18n="fav.collect">收藏</button><button class="chip" data-fav="mix" data-i18n="fav.mix">合集</button></div>
+            <div class="media-grid">
+              <div class="media"><div class="thumb one"><span>01</span></div><div class="meta">深夜城市延时摄影<small>@光影日记 · 2026-11-28</small></div></div>
+              <div class="media"><div class="thumb two"><span>02</span></div><div class="meta">一分钟看懂色彩搭配<small>@设计研究所 · 2026-11-26</small></div></div>
+              <div class="media"><div class="thumb three"><span>03</span></div><div class="meta">街头美食探店合集<small>@吃货地图 · 2026-11-24</small></div></div>
+              <div class="media"><div class="thumb four"><span>04</span></div><div class="meta">山野徒步 vlog<small>@远方来信 · 2026-11-20</small></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 关注 -->
+      <section class="page" id="page-following">
+        <div class="card">
+          <div class="card-head"><h2 data-i18n="card.following">订阅关注</h2><span class="spacer"></span><span class="pill" data-i18n="pill.sync">已同步 26 位</span></div>
+          <div class="card-body">
+            <div class="author-grid" id="followingGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 平台登录管理 -->
+      <section class="page" id="page-login">
+        <div class="hero">
+          <div>
+            <h1 data-i18n="login.title">一次登录，全站 Cookie 全局复用</h1>
+            <p data-i18n="login.desc">在内置浏览器中完成登录，Cookie 自动导出并在所有页面共享，无需重复扫码。</p>
+          </div>
+          <div class="hero-actions"><span class="pill cyan" id="loginBadgeTop">2 / 7 已登录</span></div>
+        </div>
+        <div class="login-center">
+          <div class="login-card" id="loginCard"></div>
+        </div>
+      </section>
+
+      <!-- 设置 -->
+      <section class="page" id="page-settings">
+        <div class="card">
+          <div class="card-head"><h2 data-i18n="card.settings">偏好设置</h2></div>
+          <div class="card-body">
+            <div class="set-row"><div class="info"><b data-i18n="set.theme">深色科技主题</b><small data-i18n="set.themeDesc">青紫霓虹配色，支持一键切换明暗</small></div><div class="switch on" data-switch="theme"></div></div>
+            <div class="set-row"><div class="info"><b data-i18n="set.update">启动时检查更新</b><small data-i18n="set.updateDesc">连接 GitHub Releases，发现新版本提示下载</small></div><div class="switch on" data-switch="update"></div></div>
+            <div class="set-row"><div class="info"><b data-i18n="set.log">全局日志共享</b><small data-i18n="set.logDesc">任意页面都能看到后台抓取的实时日志</small></div><div class="switch on" data-switch="log"></div></div>
+            <div class="set-row"><div class="info"><b data-i18n="set.cookie">Cookie 全局复用</b><small data-i18n="set.cookieDesc">一次登录，所有窗口与页面生效</small></div><div class="switch on" data-switch="cookie"></div></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="logdock">
+      <div class="log-head">
+        <span class="dot-live"></span><h3 data-i18n="log.title">运行日志 · 全页面共享</h3>
+        <span class="count" id="logCount">0 条</span>
+        <span class="spacer"></span>
+        <button class="icon-btn" id="clearLog" style="height:26px;padding:0 10px" data-i18n="log.clear">清空</button>
+      </div>
+      <div class="log-body" id="logBody"></div>
+    </footer>
+  </div>
+</div>
+<div class="toast" id="toast"><span class="ic">✓</span><span id="toastText"></span></div>
+
+<!-- 追更配置弹层：任务数量 + 画质 -->
+<div class="modal-mask" id="chaseModal">
+  <div class="modal">
+    <div class="modal-head">
+      <button class="modal-close" id="chaseClose" aria-label="close">×</button>
+      <h3><span class="mini" id="chaseMini">◆</span><span id="chaseAuthor">作者</span></h3>
+      <p data-i18n="chase.sub">提交后系统后台读取作者主页；即使没有下载记录也会按下面的条件爬取，入队时自动跳过已下载内容。</p>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <div class="field-label" data-i18n="chase.count">任务数量</div>
+        <div class="opts" id="countOpts">
+          <button class="opt" data-count="5">5</button>
+          <button class="opt sel" data-count="10">10</button>
+          <button class="opt" data-count="20">20</button>
+          <button class="opt" data-count="50">50</button>
+          <button class="opt" data-count="100">100</button>
+          <button class="opt" data-count="all" data-i18n="chase.all">全部</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="field-label" data-i18n="chase.quality">画质</div>
+        <div class="opts" id="qualityOpts">
+          <button class="opt sel" data-quality="origin" data-i18n="chase.q.origin">原画</button>
+          <button class="opt" data-quality="1280">1280</button>
+          <button class="opt" data-quality="1080">1080</button>
+          <button class="opt" data-quality="720">720</button>
+        </div>
+      </div>
+      <div class="modal-note" data-i18n="chase.note"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn secondary" id="chaseCancel" data-i18n="btn.cancel">取消</button>
+      <button class="btn primary" id="chaseConfirm" data-i18n="btn.chase">提交增量更新</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- 文案 ---------- */
+const I18N = {
+  "zh-CN":{
+    "group.download":"下载","group.manage":"管理","group.system":"系统",
+    "nav.home":"下载中心","nav.tasks":"任务中心","nav.login":"平台登录管理","nav.favorites":"收藏与喜欢","nav.following":"订阅关注","nav.settings":"设置",
+    "nav.workspace":"工作区","nav.platform":"平台","nav.manage":"管理",
+    "nav.douyin":"抖音","nav.xiaohongshu":"小红书","nav.bilibili":"哔哩哔哩","nav.youtube":"YouTube","nav.x":"X (Twitter)","nav.tiktok":"TikTok","nav.telegram":"Telegram",
+    "sub.home":"粘贴链接，开始下载","sub.tasks":"作者档案与实时队列","sub.login":"一次登录，全站 Cookie 复用","sub.favorites":"管理你的喜欢与收藏","sub.following":"同步关注与增量追更","sub.settings":"主题、更新与偏好",
+    "foot.online":"本地运行","foot.data":"数据保存在本机",
+    "btn.start":"开始下载","btn.theme":"主题","btn.add":"加入队列","btn.browser":"内置浏览器","btn.read":"后台读取",
+    "hero.title":"一站式短视频采集工作台","hero.desc":"支持单链接、批量链接与作者主页；一次登录，全站 Cookie 复用。所有读取任务在后台执行，日志在全页面共享。",
+    "card.input":"下载任务","hint.input":"支持抖音 / B站 / 小红书等","mode.single":"单链接","mode.batch":"批量链接","mode.author":"作者主页",
+    "field.quality":"画质","field.max":"最多条数","field.keyword":"标题关键词","field.login":"登录状态",
+    "card.queue":"下载队列","card.stat":"今日概览","pill.live":"实时",
+    "stat.today":"今日下载","stat.authors":"已归档作者","unit.item":"条","unit.person":"位","trend.new":"+2 本周",
+    "overview.tip":"提示：在任务中心点头像下方的「提交增量更新」，即可后台追更该作者的新作品。",
+    "stat.total":"任务总数","stat.wait":"等待中","stat.running":"进行中","stat.done":"已完成","trend.stable":"实时同步","trend.today":"今日 +3",
+    "card.author":"作者档案（已下载抖音作者）","hint.author":"点击头像或下方按钮，后台追更新增作品","pill.archive":"8 位作者",
+    "card.queueDetail":"队列明细（实时）","check.all":"全选","check.none":"未选择","check.sel":"已选择 {0} 条",
+    "btn.chase":"提交增量更新","btn.chasing":"后台读取中…",
+    "chase.sub":"提交后系统后台读取作者主页；即使没有下载记录也会按下面的条件爬取，入队时自动跳过已下载内容。",
+    "chase.count":"任务数量","chase.all":"全部","chase.quality":"画质","chase.q.origin":"原画",
+    "chase.note":"说明：没有下载记录时同样按所选任务数量与画质读取主页全部内容；已有记录时只取增量，加入队列前会自动跳过已下载的作品。",
+    "btn.cancel":"取消",
+    "card.favlist":"喜欢 / 收藏 / 合集","fav.like":"喜欢","fav.collect":"收藏","fav.mix":"合集",
+    "card.following":"订阅关注","pill.sync":"已同步 26 位",
+    "card.settings":"偏好设置","set.theme":"深色科技主题","set.themeDesc":"青紫霓虹配色，支持一键切换明暗","set.update":"启动时检查更新","set.updateDesc":"连接 GitHub Releases，发现新版本提示下载","set.log":"全局日志共享","set.logDesc":"任意页面都能看到后台抓取的实时日志","set.cookie":"Cookie 全局复用","set.cookieDesc":"一次登录，所有窗口与页面生效",
+    "log.title":"运行日志 · 全页面共享","log.clear":"清空",
+    "msg.submit":"已提交增量更新","msg.added":"加入队列 {0} 条新作品","msg.theme":"主题已切换","msg.lang":"界面语言已切换","msg.page":"已打开","msg.read":"已启动后台读取","msg.login":"Cookie 已全局复用","chase.skipped":"已下载 {0} 条，自动跳过","chase.noHistory":"无下载记录 → 全量读取主页，按所选数量与画质爬取",
+    "log.open":"打开页面","log.chase":"提交增量更新","log.scan":"后台读取主页作品","log.done":"追更完成","log.ui":"界面","log.sys":"系统","log.user":"操作",
+    "login.title":"一次登录，全站 Cookie 全局复用","login.desc":"点击平台卡片上的登录按钮，在内置浏览器中完成登录；Cookie 会自动导出并在下载、收藏、关注、增量追更等所有页面共享。已登录平台的按钮会自动变为不可用。",
+    "card.platforms":"平台登录管理","hint.platforms":"抖音 / 小红书 / 哔哩哔哩 / YouTube / X / TikTok / Telegram","pill.cookieShare":"Cookie 全局复用 · 已开启",
+    "pf.dy":"抖音","pf.xhs":"小红书","pf.bili":"哔哩哔哩",
+    "p.listTitle":"支持平台","p.account":"当前账号","p.cookie":"Cookie","p.sync":"最后同步","p.on":"已登录","p.off":"未登录","p.none":"—","p.justnow":"刚刚","p.cookieCount":"{0} 项有效",
+    "btn.loginPlatform":"登录并获取 Cookie","btn.loggingIn":"正在打开内置浏览器…","btn.refreshCookie":"刷新 Cookie","btn.logout":"退出登录",
+    "card.cookieFlow":"Cookie 工作流","hint.cookieFlow":"登录状态保存在本机 login-webview2 用户目录；每次启动自动回灌缺失 Cookie，无需重复扫码。",
+    "flow.step1":"内置浏览器登录","flow.step2":"自动导出 cookies.txt","flow.step3":"全页面复用",
+    "msg.loginOpen":"正在打开登录窗口","msg.loginDone":"登录成功，Cookie 已全局复用","msg.logout":"已退出登录","msg.cookieRefresh":"Cookie 已刷新",
+    "log.login":"登录","log.logout":"退出","log.cookie":"Cookie"
+  },
+  "en":{
+    "group.download":"DOWNLOAD","group.manage":"MANAGE","group.system":"SYSTEM",
+    "nav.home":"Download","nav.tasks":"Task center","nav.login":"Platform logins","nav.favorites":"Liked & saved","nav.following":"Following","nav.settings":"Settings",
+    "nav.workspace":"Workspace","nav.platform":"Platforms","nav.manage":"Manage",
+    "nav.douyin":"Douyin","nav.xiaohongshu":"Xiaohongshu","nav.bilibili":"Bilibili","nav.youtube":"YouTube","nav.x":"X (Twitter)","nav.tiktok":"TikTok","nav.telegram":"Telegram",
+    "sub.home":"Paste a link and start","sub.tasks":"Author archive & live queue","sub.login":"One login, cookies reused everywhere","sub.favorites":"Your liked and saved posts","sub.following":"Sync follows and updates","sub.settings":"Theme, updates and preferences",
+    "foot.online":"Running locally","foot.data":"Data stays on this device",
+    "btn.start":"Start download","btn.theme":"Theme","btn.add":"Add to queue","btn.browser":"Browser","btn.read":"Read in background",
+    "hero.title":"One workspace for short-video capture","hero.desc":"Single links, batches and author profiles. One login, cookies reused everywhere. Reading runs in the background with a shared live log.",
+    "card.input":"Download task","hint.input":"Douyin / Bilibili / Xiaohongshu","mode.single":"Single link","mode.batch":"Batch links","mode.author":"Author profile",
+    "field.quality":"Quality","field.max":"Max items","field.keyword":"Title keyword","field.login":"Login state",
+    "card.queue":"Download queue","card.stat":"Today","pill.live":"Live",
+    "stat.today":"Downloaded today","stat.authors":"Archived authors","unit.item":"","unit.person":"","trend.new":"+2 this week",
+    "overview.tip":"Tip: open Task center and submit an incremental update under any author avatar.",
+    "stat.total":"Total tasks","stat.wait":"Waiting","stat.running":"Running","stat.done":"Completed","trend.stable":"Live sync","trend.today":"+3 today",
+    "card.author":"Author archive (downloaded Douyin creators)","hint.author":"Click avatar or button to chase new posts","pill.archive":"8 authors",
+    "card.queueDetail":"Queue details (live)","check.all":"Select all","check.none":"None selected","check.sel":"{0} selected",
+    "btn.chase":"Submit incremental update","btn.chasing":"Reading in background…",
+    "chase.sub":"The app reads the author's profile in the background. Even with no download history, it crawls by the options below and skips already-downloaded posts when adding to the queue.",
+    "chase.count":"Task count","chase.all":"All","chase.quality":"Quality","chase.q.origin":"Original",
+    "chase.note":"Note: with no download history, the full profile is crawled using the selected count and quality. With history, only new posts are read, and already-downloaded ones are skipped before queuing.",
+    "btn.cancel":"Cancel",
+    "card.favlist":"Liked / Saved / Collections","fav.like":"Liked","fav.collect":"Saved","fav.mix":"Collections",
+    "card.following":"Subscriptions","pill.sync":"26 synced",
+    "card.settings":"Preferences","set.theme":"Dark tech theme","set.themeDesc":"Cyan-violet neon palette with light mode","set.update":"Check updates on startup","set.updateDesc":"Connect to GitHub Releases","set.log":"Shared live log","set.logDesc":"See background logs on every page","set.cookie":"Global cookies","set.cookieDesc":"One login applies everywhere",
+    "log.title":"Activity log · shared across pages","log.clear":"Clear",
+    "msg.submit":"Incremental update submitted","msg.added":"{0} new posts added","msg.theme":"Theme switched","msg.lang":"Language switched","msg.page":"Opened","msg.read":"Background read started","msg.login":"Cookies reused globally","chase.skipped":"Skipped {0} already downloaded","chase.noHistory":"No download history → full profile crawl with selected count & quality",
+    "log.open":"Page","log.chase":"Chase","log.scan":"Reading profile posts","log.done":"Chase done","log.ui":"UI","log.sys":"System","log.user":"Action",
+    "login.title":"One login, cookies reused everywhere","login.desc":"Sign in from the platform card using the built-in browser. Cookies are exported automatically and shared by download, favorites, following and incremental updates. Signed-in buttons are disabled.",
+    "card.platforms":"Platform login management","hint.platforms":"Douyin / Xiaohongshu / Bilibili / YouTube / X / TikTok / Telegram","pill.cookieShare":"Global cookies · On",
+    "pf.dy":"Douyin","pf.xhs":"Xiaohongshu","pf.bili":"Bilibili",
+    "p.listTitle":"Platforms","p.account":"Account","p.cookie":"Cookie","p.sync":"Last sync","p.on":"Signed in","p.off":"Not signed in","p.none":"—","p.justnow":"Just now","p.cookieCount":"{0} valid",
+    "btn.loginPlatform":"Sign in & get cookies","btn.loggingIn":"Opening browser…","btn.refreshCookie":"Refresh cookies","btn.logout":"Sign out",
+    "card.cookieFlow":"Cookie workflow","hint.cookieFlow":"Session files live in the local login-webview2 profile. Missing cookies are restored automatically on startup.",
+    "flow.step1":"Sign in with built-in browser","flow.step2":"Export cookies.txt","flow.step3":"Reuse on every page",
+    "msg.loginOpen":"Opening sign-in window","msg.loginDone":"Signed in, cookies reused globally","msg.logout":"Signed out","msg.cookieRefresh":"Cookies refreshed",
+    "log.login":"Login","log.logout":"Logout","log.cookie":"Cookie"
+  },
+  "ja":{
+    "nav.home":"ダウンロード","nav.tasks":"タスクセンター","nav.favorites":"いいね / 保存","nav.following":"フォロー","nav.settings":"設定",
+    "nav.workspace":"ワークスペース","nav.platform":"プラットフォーム","nav.manage":"管理",
+    "nav.douyin":"抖音","nav.xiaohongshu":"小红书","nav.bilibili":"ビリビリ","nav.youtube":"YouTube","nav.x":"X (Twitter)","nav.tiktok":"TikTok","nav.telegram":"Telegram",
+    "btn.start":"ダウンロード開始","btn.theme":"テーマ","btn.add":"キューに追加","btn.browser":"ブラウザ","btn.read":"背景読み込み",
+    "hero.title":"ショート動画収集ワークスペース","hero.desc":"単一リンク・一括・作者ページに対応。一度ログインすれば全画面で Cookie を再利用します。",
+    "card.author":"作者アーカイブ","btn.chase":"差分更新を送信","btn.chasing":"背景読み込み中…","card.queueDetail":"キュー詳細（リアルタイム）",
+    "chase.sub":"送信後、バックグラウンドで作者のホームを読み込みます。履歴がなくても選択条件でクロールし、キュー追加時にダウンロード済みは自動スキップします。",
+    "chase.count":"タスク数","chase.all":"すべて","chase.quality":"画質","chase.q.origin":"オリジナル",
+    "chase.note":"履歴がない場合も選択したタスク数と画質でホーム全件を読み込みます。履歴がある場合は新着のみ読み取り、キュー追加前にダウンロード済みを自動スキップします。",
+    "btn.cancel":"キャンセル","chase.skipped":"ダウンロード済み {0} 件を自動スキップ","chase.noHistory":"履歴なし → 選択したタスク数と画質でホーム全件をクロール",
+    "log.title":"動作ログ · 全画面共通","log.clear":"クリア","msg.submit":"差分更新を送信しました","msg.page":"開きました",
+    "nav.login":"プラットフォームログイン","sub.login":"一度ログインすれば全画面で Cookie を再利用","login.title":"一度ログイン、全画面で Cookie を共有","card.platforms":"プラットフォームログイン管理","hint.platforms":"抖音 / 小红书 / ビリビリ / YouTube / X / TikTok / Telegram",
+    "pf.dy":"抖音","pf.xhs":"小红书","pf.bili":"ビリビリ","p.listTitle":"対応プラットフォーム","p.account":"アカウント","p.cookie":"Cookie","p.sync":"最終同期","p.on":"ログイン済み","p.off":"未ログイン","p.none":"—","p.justnow":"たった今","p.cookieCount":"有効 {0} 件",
+    "btn.loginPlatform":"ログインして Cookie 取得","btn.loggingIn":"ブラウザーを起動中…","btn.refreshCookie":"Cookie を更新","btn.logout":"ログアウト","card.cookieFlow":"Cookie の流れ","hint.cookieFlow":"ログイン状態はローカルの login-webview2 に保存され、起動時に不足分が自動復元されます。",
+    "flow.step1":"内蔵ブラウザーでログイン","flow.step2":"cookies.txt を自動書き出し","flow.step3":"全画面で再利用",
+    "msg.loginOpen":"ログイン画面を開いています","msg.loginDone":"ログイン完了、Cookie を共有しました","msg.logout":"ログアウトしました","msg.cookieRefresh":"Cookie を更新しました","log.login":"ログイン","log.logout":"ログアウト","log.cookie":"Cookie"
+  },
+  "ko":{
+    "nav.home":"다운로드","nav.tasks":"작업 센터","nav.favorites":"좋아요 / 저장","nav.following":"구독","nav.settings":"설정",
+    "nav.workspace":"작업 공간","nav.platform":"플랫폼","nav.manage":"관리",
+    "nav.douyin":"Douyin","nav.xiaohongshu":"Xiaohongshu","nav.bilibili":"Bilibili","nav.youtube":"YouTube","nav.x":"X (Twitter)","nav.tiktok":"TikTok","nav.telegram":"Telegram",
+    "btn.start":"다운로드 시작","btn.theme":"테마","btn.add":"대기열 추가","btn.browser":"브라우저","btn.read":"백그라운드 읽기",
+    "hero.title":"숏폼 수집 워크스페이스","hero.desc":"단일 링크, 일괄, 작성자 페이지 지원. 한 번 로그인하면 모든 화면에서 쿠키를 재사용합니다.",
+    "card.author":"작성자 아카이브","btn.chase":"증분 업데이트 제출","btn.chasing":"백그라운드 읽기 중…","card.queueDetail":"대기열 상세(실시간)",
+    "chase.sub":"제출하면 백그라운드로 작성자 홈을 읽습니다. 다운로드 기록이 없어도 선택 조건으로 크롤링하며, 큐에 넣을 때 이미 받은 항목은 자동으로 건너뜁니다.",
+    "chase.count":"작업 수","chase.all":"전체","chase.quality":"화질","chase.q.origin":"원본",
+    "chase.note":"기록이 없어도 선택한 작업 수와 화질로 홈 전체를 읽습니다. 기록이 있으면 새 글만 읽고, 큐에 넣기 전에 다운로드한 항목을 자동으로 건너뜁니다.",
+    "btn.cancel":"취소","chase.skipped":"다운로드한 {0}건 자동 건너뜀","chase.noHistory":"기록 없음 → 선택한 수량·화질로 홈 전체 크롤링",
+    "log.title":"실행 로그 · 모든 페이지 공유","log.clear":"지우기","msg.submit":"증분 업데이트를 제출했습니다","msg.page":"열기",
+    "nav.login":"플랫폼 로그인 관리","sub.login":"한 번 로그인하면 모든 화면에서 쿠키 재사용","login.title":"한 번 로그인, 모든 화면에서 쿠키 공유","card.platforms":"플랫폼 로그인 관리","hint.platforms":"Douyin / Xiaohongshu / Bilibili / YouTube / X / TikTok / Telegram",
+    "pf.dy":"Douyin","pf.xhs":"Xiaohongshu","pf.bili":"Bilibili","p.listTitle":"지원 플랫폼","p.account":"계정","p.cookie":"Cookie","p.sync":"마지막 동기화","p.on":"로그인됨","p.off":"로그인 필요","p.none":"—","p.justnow":"방금","p.cookieCount":"유효 {0}개",
+    "btn.loginPlatform":"로그인하고 쿠키 가져오기","btn.loggingIn":"브라우저 여는 중…","btn.refreshCookie":"쿠키 새로고침","btn.logout":"로그아웃","card.cookieFlow":"Cookie 흐름","hint.cookieFlow":"로그인 상태는 로컬 login-webview2에 저장되며 시작 시 누락된 쿠키가 자동 복원됩니다.",
+    "flow.step1":"내장 브라우저로 로그인","flow.step2":"cookies.txt 자동 내보내기","flow.step3":"모든 페이지에서 재사용",
+    "msg.loginOpen":"로그인 창을 여는 중","msg.loginDone":"로그인 완료, 쿠키가 공유되었습니다","msg.logout":"로그아웃했습니다","msg.cookieRefresh":"쿠키를 새로고침했습니다","log.login":"로그인","log.logout":"로그아웃","log.cookie":"Cookie"
+  },
+  "zh-TW":{
+    "nav.home":"下載中心","nav.tasks":"任務中心","nav.favorites":"收藏與喜歡","nav.following":"訂閱追蹤","nav.settings":"設定",
+    "nav.workspace":"工作區","nav.platform":"平台","nav.manage":"管理",
+    "nav.douyin":"抖音","nav.xiaohongshu":"小紅書","nav.bilibili":"嗶哩嗶哩","nav.youtube":"YouTube","nav.x":"X (Twitter)","nav.tiktok":"TikTok","nav.telegram":"Telegram",
+    "btn.start":"開始下載","btn.theme":"主题","btn.add":"加入佇列","btn.browser":"內建瀏覽器","btn.read":"背景讀取",
+    "card.author":"作者檔案","btn.chase":"提交增量更新","btn.chasing":"背景讀取中…","card.queueDetail":"佇列明細（即時）",
+    "chase.sub":"提交後系統於背景讀取作者主頁；即使沒有下載記錄也會依下列條件爬取，加入佇列時自動跳過已下載內容。",
+    "chase.count":"任務數量","chase.all":"全部","chase.quality":"畫質","chase.q.origin":"原畫",
+    "chase.note":"說明：沒有下載記錄時同樣依所選任務數量與畫質讀取主頁全部內容；已有記錄時只取增量，加入佇列前會自動跳過已下載的作品。",
+    "btn.cancel":"取消","chase.skipped":"已下載 {0} 條，自動跳過","chase.noHistory":"無下載記錄 → 依所選數量與畫質全量爬取主頁",
+    "log.title":"執行日誌 · 所有頁面共用","log.clear":"清空","msg.submit":"已提交增量更新","msg.page":"已開啟",
+    "nav.login":"平台登入管理","sub.login":"一次登入，全站 Cookie 重用","login.title":"一次登入，全站 Cookie 全局重用","card.platforms":"平台登入管理","hint.platforms":"抖音 / 小紅書 / 嗶哩嗶哩 / YouTube / X / TikTok / Telegram",
+    "pf.dy":"抖音","pf.xhs":"小紅書","pf.bili":"嗶哩嗶哩","p.listTitle":"支援平台","p.account":"目前帳號","p.cookie":"Cookie","p.sync":"最後同步","p.on":"已登入","p.off":"未登入","p.none":"—","p.justnow":"剛剛","p.cookieCount":"有效 {0} 項",
+    "btn.loginPlatform":"登入並取得 Cookie","btn.loggingIn":"正在開啟內建瀏覽器…","btn.refreshCookie":"重新整理 Cookie","btn.logout":"登出","card.cookieFlow":"Cookie 流程","hint.cookieFlow":"登入狀態儲存在本機 login-webview2 使用者目錄；每次啟動會自動回灌缺少的 Cookie，無須重複掃碼。",
+    "flow.step1":"內建瀏覽器登入","flow.step2":"自動匯出 cookies.txt","flow.step3":"所有頁面重用",
+    "msg.loginOpen":"正在開啟登入視窗","msg.loginDone":"登入成功，Cookie 已全局重用","msg.logout":"已登出","msg.cookieRefresh":"Cookie 已重新整理","log.login":"登入","log.logout":"登出","log.cookie":"Cookie"
+  }
+};
+const FALLBACK = I18N["zh-CN"];
+function t(key){const d=I18N[currentLang]||FALLBACK;return (d[key]!==undefined?d[key]:FALLBACK[key])||key;}
+function fmt(key,a){return t(key).replace("{0}",a);}
+
+/* ---------- 状态 ---------- */
+let currentLang="zh-CN", logSeq=0;
+const authors=[
+  {n:"光影日记",c:24,g:"linear-gradient(135deg,#0E7490,#22D3EE)",s:true},
+  {n:"设计研究所",c:18,g:"linear-gradient(135deg,#6D28D9,#A78BFA)",s:true},
+  {n:"吃货地图",c:15,g:"linear-gradient(135deg,#BE123C,#FB7185)",s:true},
+  {n:"远方来信",c:12,g:"linear-gradient(135deg,#047857,#34D399)",s:false},
+  {n:"城市观察",c:9,g:"linear-gradient(135deg,#B45309,#FBBF24)",s:false},
+  {n:"数码实验室",c:7,g:"linear-gradient(135deg,#1D4ED8,#60A5FA)",s:false}
+];
+const queue=[
+  {t:"深夜城市延时摄影 4K 修复版",p:"抖音",pc:"dy",s:"run",sp:64,u:"@光影日记"},
+  {t:"配色入门：从零建立色彩系统",p:"B站",pc:"bili",s:"wait",sp:0,u:"@设计研究所"},
+  {t:"街边小吃合集 · 第 12 期",p:"抖音",pc:"dy",s:"done",sp:100,u:"@吃货地图"},
+  {t:"山野徒步 vlog｜云雾之上",p:"小红书",pc:"xhs",s:"wait",sp:0,u:"@远方来信"}
+];
+const platforms=[
+  {k:"dy",logo:"抖",domain:"douyin.com",on:true,account:"@光影日记",cookie:18,sync:"2 分钟前",busy:false},
+  {k:"xhs",logo:"书",domain:"xiaohongshu.com",on:false,account:"—",cookie:0,sync:"—",busy:false},
+  {k:"bili",logo:"B",domain:"bilibili.com",on:true,account:"@设计研究所",cookie:23,sync:"8 分钟前",busy:false},
+  {k:"youtube",logo:"▶",domain:"youtube.com",on:false,account:"—",cookie:0,sync:"—",busy:false},
+  {k:"x",logo:"X",domain:"x.com",on:false,account:"—",cookie:0,sync:"—",busy:false},
+  {k:"tiktok",logo:"♪",domain:"tiktok.com",on:false,account:"—",cookie:0,sync:"—",busy:false},
+  {k:"telegram",logo:"✈",domain:"t.me",on:false,account:"—",cookie:0,sync:"—",busy:false}
+];
+
+/* ---------- 平台矢量图标（统一配色，side + 详情共用） ----------
+   居中标准 = 视觉重心（渲染后 alpha 加权像素重心）落在容器中心，
+   而非仅几何 bbox 中心：Telegram 纸飞机的尖头面积集中在右上，
+   只看 bbox 会让它肉眼明显右偏（实测偏 +3.16 viewBox 单位）。
+   校准方法：Chrome 渲染 130px 图标 → 自动检测彩色方块真实边界 →
+   逐像素统计白色图形重心 → 减去方块中心 → 换算成 viewBox 单位 →
+   在 path 的 transform 上做等量反向补偿。
+   （注意：方块中心必须用实测 119.5/343.5/567.5/791.5、y=119.5/371.5，
+    目测取整会引入 0.46 单位系统误差，越补越歪。）
+   最终 translate：dy/tiktok(-0.52 -0.68) / xhs(0 1.07) /
+   bili(0.03 -0.14) / youtube(0 0) / x(-0.83 0) / telegram(-1.62 1.79)。 */
+const PLATFORM_ICONS={
+  dy:`<svg viewBox="0 0 24 24" fill="currentColor"><path transform="translate(-0.52 -0.68)" d="M16.6 2h-3.1v13.1a2.7 2.7 0 1 1-2.7-2.7c.3 0 .5 0 .8.1V9.5a5.9 5.9 0 1 0 5 5.8V8.3a6.6 6.6 0 0 0 3.9 1.3V6.5a3.7 3.7 0 0 1-3.9-3.7V2z"/></svg>`,
+  xhs:`<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.4 3H17.6A1.4 1.4 0 0 1 19 4.4v13.2A1.4 1.4 0 0 1 17.6 19H6.4A1.4 1.4 0 0 1 5 17.6V4.4A1.4 1.4 0 0 1 6.4 3zm1.3 4.6v8.8h1.9V7.6H7.7zm3.4 0v8.8h1.9v-3.1h1.6c1.6 0 2.7-1 2.7-2.8 0-1.8-1.1-2.9-2.7-2.9h-3.5zm1.9 1.7h1.3c.7 0 1.1.4 1.1 1.2s-.4 1.2-1.1 1.2h-1.3V9.3z" transform="translate(0 1.07)"/></svg>`,
+  bili:`<svg viewBox="0 0 24 24" fill="currentColor"><path transform="translate(0.03 -0.14)" d="M18.2 3.3a1.3 1.3 0 0 1 0 1.8L16.3 7h1.3A3.4 3.4 0 0 1 21 10.4v7.2a3.4 3.4 0 0 1-3.4 3.4H6.4A3.4 3.4 0 0 1 3 17.6v-7.2A3.4 3.4 0 0 1 6.4 7h1.3L5.8 5.1a1.3 1.3 0 1 1 1.8-1.8L9.4 5h5.2l1.8-1.7a1.3 1.3 0 0 1 1.8 0zM6.4 9.7a1 1 0 0 0-1 1v6.9a1 1 0 0 0 1 1h11.2a1 1 0 0 0 1-1v-6.9a1 1 0 0 0-1-1H6.4zm2.6 2.5a1.2 1.2 0 0 1 1.2 1.2v1a1.2 1.2 0 0 1-2.4 0v-1A1.2 1.2 0 0 1 9 12.2zm6 0a1.2 1.2 0 0 1 1.2 1.2v1a1.2 1.2 0 0 1-2.4 0v-1a1.2 1.2 0 0 1 1.2-1.2z"/></svg>`,
+  youtube:`<svg viewBox="0 0 24 24" fill="currentColor"><path transform="translate(0 0)" d="M21.6 7.2a2.6 2.6 0 0 0-1.8-1.8C18.1 5 12 5 12 5s-6.1 0-7.8.4A2.6 2.6 0 0 0 2.4 7.2 27 27 0 0 0 2 12a27 27 0 0 0 .4 4.8 2.6 2.6 0 0 0 1.8 1.8C5.9 19 12 19 12 19s6.1 0 7.8-.4a2.6 2.6 0 0 0 1.8-1.8A27 27 0 0 0 22 12a27 27 0 0 0-.4-4.8zM10 15.2V8.8L15.5 12 10 15.2z"/></svg>`,
+  x:`<svg viewBox="0 0 24 24" fill="currentColor"><path transform="translate(-0.83 0)" d="M18.9 2h3.1l-6.8 7.8L23 22h-6.3l-4.9-6.4L6.1 22H3l7.3-8.3L2.7 2h6.5l4.4 5.8L18.9 2zm-1.1 18h1.7L7.4 3.9H5.6L17.8 20z"/></svg>`,
+  tiktok:`<svg viewBox="0 0 24 24" fill="currentColor"><path transform="translate(-0.52 -0.68)" d="M16.6 2h-3.1v13.1a2.7 2.7 0 1 1-2.7-2.7c.3 0 .5 0 .8.1V9.5a5.9 5.9 0 1 0 5 5.8V8.3a6.6 6.6 0 0 0 3.9 1.3V6.5a3.7 3.7 0 0 1-3.9-3.7V2z"/></svg>`,
+  telegram:`<svg viewBox="0 0 24 24" fill="currentColor"><path transform="translate(-1.62 1.79)" d="M21.9 4.3l-3 14.3c-.2 1-.8 1.3-1.7.8l-4.6-3.4-2.2 2.1c-.3.3-.5.5-1 .5l.3-5.8L18 4.9c.4-.3-.1-.5-.6-.2L5.5 12.8l-5.6-1.8c-1.2-.4-1.2-1.2.2-1.8l19.7-7.6c.9-.3 1.7.2 2.1 1.3z"/></svg>`
+};
+function injectPlatformIcons(){
+  document.querySelectorAll(".picon").forEach(el=>{el.innerHTML=PLATFORM_ICONS[el.dataset.picon]||"";});
+}
+
+/* ---------- 渲染 ---------- */
+let selectedPlatform=0;
+// 导航项 data-page 用全名，platforms 用简称：建立映射，杜绝点前三个平台跳空白页
+const PAGE_TO_PLATFORM={douyin:"dy",xiaohongshu:"xhs",bilibili:"bili",youtube:"youtube",x:"x",tiktok:"tiktok",telegram:"telegram"};
+const ACCENTS={dy:"#FE2C55",xhs:"#FF2444",bili:"#00A1D6",youtube:"#FF3B30",x:"#E7E9EA",tiktok:"#25F4EE",telegram:"#2AABEE"};
+function syncPlatformNav(){
+  if(typeof currentPage!=="undefined"&&currentPage!=="login")return;
+  const key=platforms[selectedPlatform].k;
+  document.querySelectorAll(".nav-item").forEach(x=>{
+    const navKey=PAGE_TO_PLATFORM[x.dataset.page];
+    x.classList.toggle("active",navKey===key);
+  });
+}
+function renderPlatforms(){
+  const card=document.getElementById("loginCard");
+  if(!card)return;
+  syncPlatformNav();
+  const p=platforms[selectedPlatform];
+  const accent=ACCENTS[p.k]||"var(--cyan)";
+  const mainBtn=p.on
+    ? `<button class="btn secondary" data-pf="${selectedPlatform}" data-act="refresh">↻ ${t("btn.refreshCookie")}</button>`
+    : `<button class="btn primary" data-pf="${selectedPlatform}" data-act="login" ${p.busy?"disabled":""}>${p.busy?t("btn.loggingIn"):t("btn.loginPlatform")}</button>`;
+  const subBtn=p.on
+    ? `<button class="btn secondary flat" data-pf="${selectedPlatform}" data-act="logout">${t("btn.logout")}</button>` : "";
+  card.style.setProperty("--accent",accent);
+  card.innerHTML=`
+    <div class="lc-logo p-logo ${p.k}">${PLATFORM_ICONS[p.k]||p.logo}</div>
+    <div class="lc-name">${t("pf."+p.k)}</div>
+    <div class="lc-domain">${p.domain}</div>
+    <span class="lc-state ${p.on?"on":"off"}">${p.on?t("p.on"):t("p.off")}</span>
+    <div class="lc-info">
+      <div><small>${t("p.account")}</small><b>${p.on?p.account:t("p.none")}</b></div>
+      <div><small>${t("p.cookie")}</small><b class="${p.on?"ok":""}">${p.on?fmt("p.cookieCount",p.cookie):t("p.none")}</b></div>
+      <div><small>${t("p.sync")}</small><b>${p.on?p.sync:t("p.none")}</b></div>
+    </div>
+    <div class="lc-actions">${mainBtn}${subBtn}</div>
+    <p class="lc-tip">${t("hint.cookieFlow")}</p>`;
+  const n=platforms.filter(p=>p.on).length;
+  document.getElementById("loginBadgeTop").textContent=n+" / "+platforms.length+" "+t("p.on");
+  card.querySelectorAll("button[data-pf]").forEach(b=>b.addEventListener("click",()=>platformAction(+b.dataset.pf,b.dataset.act)));
+}
+function platformAction(i,act){
+  const p=platforms[i];
+  if(act==="login"){
+    if(p.busy||p.on)return;
+    p.busy=true; renderPlatforms();
+    log(t("log.login"),t("msg.loginOpen")+" · "+t("pf."+p.k),"info");
+    setTimeout(()=>{
+      p.busy=false;p.on=true;p.account=i===1?"@小红书用户":"@"+t("pf."+p.k);p.cookie=12+i*5;p.sync=t("p.justnow");
+      renderPlatforms();
+      log(t("log.login"),t("msg.loginDone")+" · "+t("pf."+p.k),"ok");toast(t("msg.loginDone"));
+    },1800);
+  }else if(act==="refresh"){
+    p.sync=t("p.justnow");renderPlatforms();
+    log(t("log.cookie"),t("msg.cookieRefresh")+" · "+t("pf."+p.k),"ok");toast(t("msg.cookieRefresh"));
+  }else if(act==="logout"){
+    p.on=false;p.account="—";p.cookie=0;p.sync="—";renderPlatforms();
+    log(t("log.logout"),t("msg.logout")+" · "+t("pf."+p.k),"warn");toast(t("msg.logout"));
+  }
+}
+
+function renderAuthors(){
+  document.getElementById("authorGrid").innerHTML=authors.map((a,i)=>`
+    <div class="author">
+      <div class="ava" style="background:${a.g}">${a.n.slice(0,1)}<span class="mark">${a.s?"✓":"↻"}</span></div>
+      <div class="nm">${a.n}</div><div class="ct">${fmt("stat.today",a.c)}</div>
+      <button class="btn-chase" data-author="${i}"><span class="spinner"></span><span class="label">${t("btn.chase")}</span></button>
+    </div>`).join("");
+  document.querySelectorAll(".btn-chase").forEach(b=>b.addEventListener("click",()=>chase(+b.dataset.author,b)));
+}
+function statusText(s){return {run:t("stat.running"),wait:t("stat.wait"),done:t("stat.done"),fail:"失败"}[s]||s;}
+function renderQueue(){
+  const rows=(list,compact)=>list.map((q,i)=>`
+    <table class="table"><tbody><tr>
+      ${compact?"":'<td style="width:34px"><input type="checkbox" class="cbox row-check"></td>'}
+      <td><div class="title-cell">${q.t}<small>${q.u}</small></div></td>
+      <td><span class="platform ${q.pc}">${q.p}</span></td>
+      <td><span class="status ${q.s}">${statusText(q.s)}</span></td>
+      <td style="width:130px"><div class="bar"><i style="width:${q.sp}%"></i></div>
+        <small style="color:var(--faint);font-size:10px">${q.sp}%</small></td>
+    </tr></tbody></table>`).join("");
+  document.getElementById("homeQueue").innerHTML=rows(queue.slice(0,3),true);
+  document.getElementById("taskQueue").innerHTML=rows(queue,false);
+  bindChecks();
+}
+function bindChecks(){
+  const all=document.getElementById("checkAll"), rows=[...document.querySelectorAll(".row-check")];
+  const upd=()=>{
+    const n=rows.filter(r=>r.checked).length;
+    all.checked=n===rows.length; all.indeterminate=n>0&&n<rows.length;
+    document.getElementById("selInfo").textContent=n?fmt("check.sel",n):t("check.none");
+  };
+  all.addEventListener("change",()=>{rows.forEach(r=>r.checked=all.checked);upd();});
+  rows.forEach(r=>r.addEventListener("change",upd));
+}
+function applyI18n(){
+  document.querySelectorAll("[data-i18n]").forEach(el=>{
+    const k=el.dataset.i18n, v=t(k);
+    if(v.includes("{0}")) return;
+    el.textContent=v;
+  });
+  document.querySelectorAll(".btn-chase .label").forEach(e=>e.textContent=t("btn.chase"));
+  document.getElementById("logCount").textContent=logSeq+" 条";
+  const sub=document.getElementById("pageSub");
+  const titleEl=document.getElementById("pageTitle").lastElementChild;
+  if(currentPage==="login"){
+    // 登录页标题跟随当前选中的平台，形成「点平台 → 高亮 → 标题」的明确关联
+    titleEl.textContent=t("pf."+platforms[selectedPlatform].k)+" · "+t("nav.login");
+    sub.textContent=t("sub.login")||"";
+  }else{
+    sub.textContent=t("sub."+currentPage)||"";
+    titleEl.textContent=t("nav."+currentPage)||"";
+  }
+  document.querySelectorAll(".btn-chase").forEach(b=>{if(!b.classList.contains("loading"))b.querySelector(".label").textContent=t("btn.chase");});
+  renderQueue(); renderPlatforms();
+}
+
+/* ---------- 日志 ---------- */
+function log(tag,msg,cls){
+  const body=document.getElementById("logBody");
+  const line=document.createElement("div"); line.className="log-line";
+  const time=new Date().toLocaleTimeString("zh-CN",{hour12:false});
+  line.innerHTML=`<span class="t">[${time}]</span><span class="tag ${cls}">${tag}</span><span class="msg"></span>`;
+  line.querySelector(".msg").textContent=msg;
+  body.appendChild(line); body.scrollTop=body.scrollHeight;
+  document.getElementById("logCount").textContent=(++logSeq)+" 条";
+}
+function toast(msg){
+  const el=document.getElementById("toast");
+  document.getElementById("toastText").textContent=msg;
+  el.classList.add("show"); clearTimeout(toast._t);
+  toast._t=setTimeout(()=>el.classList.remove("show"),2600);
+}
+
+/* ---------- 交互 ---------- */
+let currentPage="home";
+document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>{
+  const page=b.dataset.page;
+  // 点平台项 → 打开该平台自己的登录卡片页，并预选到对应平台
+  const pfKey=PAGE_TO_PLATFORM[page];
+  const pfIndex=pfKey?platforms.findIndex(p=>p.k===pfKey):-1;
+  if(pfIndex>=0){selectedPlatform=pfIndex;currentPage="login";}
+  else currentPage=page;
+  document.querySelectorAll(".nav-item").forEach(x=>x.classList.toggle("active",x===b));
+  document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+currentPage));
+  applyI18n();
+  log(t("log.open"),t("msg.page")+" "+t("nav."+page),"info");
+}));
+document.getElementById("themeBtn").addEventListener("click",()=>{
+  const next=document.documentElement.dataset.theme==="dark"?"light":"dark";
+  document.documentElement.dataset.theme=next;
+  document.getElementById("themeIcon").textContent=next==="dark"?"◐":"☀";
+  log(t("log.ui"),t("msg.theme")+" · "+(next==="dark"?"Dark":"Light"),"ok"); toast(t("msg.theme"));
+});
+document.getElementById("langSel").addEventListener("change",e=>{
+  currentLang=e.target.value; applyI18n();
+  log(t("log.ui"),t("msg.lang")+" · "+e.target.selectedOptions[0].text,"ok");
+});
+document.querySelectorAll(".chip[data-mode]").forEach(c=>c.addEventListener("click",()=>{
+  document.querySelectorAll(".chip[data-mode]").forEach(x=>x.classList.toggle("active",x===c));
+}));
+document.querySelectorAll(".chip[data-fav]").forEach(c=>c.addEventListener("click",()=>{
+  document.querySelectorAll(".chip[data-fav]").forEach(x=>x.classList.toggle("active",x===c));
+  log(t("log.user"),t("fav."+c.dataset.fav),"info");
+}));
+document.querySelectorAll("[data-switch]").forEach(s=>s.addEventListener("click",()=>{
+  s.classList.toggle("on");
+  log(t("log.sys"),s.dataset.switch+" = "+(s.classList.contains("on")?"ON":"OFF"),"warn");
+}));
+document.getElementById("clearLog").addEventListener("click",()=>{
+  document.getElementById("logBody").innerHTML=""; logSeq=0;
+  document.getElementById("logCount").textContent="0 条";
+});
+document.getElementById("readFav").addEventListener("click",()=>{
+  log(t("log.scan"),t("btn.read")+" · Douyin","info"); toast(t("msg.read"));
+  setTimeout(()=>log(t("log.done"),"12 / 12","ok"),1300);
+});
+document.getElementById("addBtn").addEventListener("click",()=>{
+  const url=document.getElementById("urlInput").value.trim();
+  log(t("log.user"),(url||"https://www.douyin.com/video/... ")+" → "+t("btn.add"),"info");
+  toast(t("btn.add"));
+});
+document.getElementById("browserBtn").addEventListener("click",()=>log(t("log.sys"),t("msg.login"),"ok"));
+document.getElementById("startBtn").addEventListener("click",()=>{
+  document.querySelectorAll(".bar i").forEach((b,i)=>{const v=Math.min(100,Math.max(+b.style.width.replace("%",0),20+i*18));b.style.width=v+"%";});
+  log(t("log.sys"),t("btn.start"),"ok"); toast(t("btn.start"));
+});
+let chaseTarget=null;           // {i, btn}
+let chaseCount="10", chaseQuality="origin";
+function openChaseModal(i,btn){
+  chaseTarget={i,btn};
+  const a=authors[i];
+  document.getElementById("chaseAuthor").textContent="@"+a.n;
+  document.getElementById("chaseMini").textContent=a.n.slice(0,1);
+  document.getElementById("chaseMini").style.background=a.g;
+  document.getElementById("chaseModal").classList.add("show");
+  // 每次打开重置为默认 10 条 / 原画
+  chaseCount="10"; chaseQuality="origin";
+  document.querySelectorAll("#countOpts .opt").forEach(o=>o.classList.toggle("sel",o.dataset.count===chaseCount));
+  document.querySelectorAll("#qualityOpts .opt").forEach(o=>o.classList.toggle("sel",o.dataset.quality===chaseQuality));
+}
+function closeChaseModal(){
+  document.getElementById("chaseModal").classList.remove("show");
+  chaseTarget=null;
+}
+document.getElementById("chaseClose").addEventListener("click",closeChaseModal);
+document.getElementById("chaseCancel").addEventListener("click",closeChaseModal);
+document.getElementById("chaseModal").addEventListener("click",e=>{if(e.target.id==="chaseModal")closeChaseModal();});
+document.querySelectorAll("#countOpts .opt").forEach(o=>o.addEventListener("click",()=>{
+  chaseCount=o.dataset.count;
+  document.querySelectorAll("#countOpts .opt").forEach(x=>x.classList.toggle("sel",x===o));
+}));
+document.querySelectorAll("#qualityOpts .opt").forEach(o=>o.addEventListener("click",()=>{
+  chaseQuality=o.dataset.quality;
+  document.querySelectorAll("#qualityOpts .opt").forEach(x=>x.classList.toggle("sel",x===o));
+}));
+document.getElementById("chaseConfirm").addEventListener("click",()=>{
+  if(!chaseTarget)return;
+  const {i,btn}=chaseTarget;
+  closeChaseModal();
+  runChase(i,btn,chaseCount,chaseQuality);
+});
+function runChase(i,btn,count,quality){
+  if(btn.classList.contains("loading"))return;
+  const a=authors[i],label=btn.querySelector(".label");
+  const qText=quality==="origin"?t("chase.q.origin"):quality;
+  const cText=count==="all"?t("chase.all"):count;
+  btn.classList.add("loading"); btn.disabled=true; label.textContent=t("btn.chasing");
+  log(t("log.chase"),a.n+" · "+cText+" · "+qText,"info");
+  setTimeout(()=>{
+    log(t("log.scan"),a.n+" · /aweme/v1/web/aweme/post · "+cText+" · "+qText,"info");
+    log(t("log.sys"),a.n+" · "+t("chase.noHistory"),"info");
+    // 没有下载记录时：按任务数量与画质读取主页全部内容，再按已下载集合跳过
+    const total=count==="all"?120:Math.min(parseInt(count,10),120);
+    const downloaded=count==="all"?18:Math.min(4,Math.floor(total/6));
+    const added=Math.max(0,total-downloaded);
+    setTimeout(()=>{
+      log(t("log.sys"),a.n+" · "+fmt("chase.skipped",downloaded),"warn");
+      setTimeout(()=>{
+        btn.classList.remove("loading"); btn.disabled=false; label.textContent=t("btn.chase");
+        log(t("log.done"),a.n+" · "+fmt("msg.added",added),"ok");
+        toast(fmt("msg.added",added));
+        const done=document.getElementById("doneCount");
+        if(done)done.firstChild.textContent=String(5+added);
+      },650);
+    },800);
+  },1100);
+}
+function chase(i,btn){openChaseModal(i,btn);}
+
+/* ---------- 初始化 ---------- */
+injectPlatformIcons(); renderAuthors(); renderQueue(); applyI18n();
+log(t("log.sys"),"Video Downloader v1.3.0 · prototype","info");
+log(t("log.ui"),t("msg.login"),"ok");
+log(t("log.scan"),"ready · shared log dock active","info");
+</script>
+</body>
+</html>

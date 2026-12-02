@@ -13,7 +13,7 @@ namespace VideoDownloader.UI
     /// · 弹层为无边框 Form + 自绘列表，杜绝原生 ListBox/菜单在深色下的白边。
     /// · 当前语言项显示勾选标记并高亮；鼠标悬停有独立反馈。
     /// · 键盘可达：Alt+Down / Down / Up / Enter / Esc + 焦点环。
-    /// · 语言名用各自母语显示（endonym），比统一用中文更易被本机用户识别。
+    /// · 语言名按当前界面语言翻译显示（v1.2.5：此前用母语 endonym，中文界面下仍出现「한국어」等外语）。
     ///
     /// ⚠️ 弹层生命周期铁律（v1.2.1 修复「切换语言崩溃」）：
     ///   Form.Close() 走 PostMessage(WM_CLOSE)，窗体是「异步」销毁的 ——
@@ -76,9 +76,9 @@ namespace VideoDownloader.UI
             var globe = new Rectangle(10, (Height - 14) / 2, 14, 14);
             DrawGlobe(g, globe, Enabled ? Theme.AccentText : Theme.DisabledText);
 
-            // 语言 code（简短，如 zh-CN）
+            // 当前语言名称：按界面语言翻译显示（如中文界面下显示「简体中文」而不是「zh-CN」/「한국어」）
             var textRect = new Rectangle(globe.Right + 7, 0, Width - globe.Right - 30, Height);
-            UiPaint.DrawTextLeft(g, L10n.Current, Font, textRect, fore, TextFormatFlags.EndEllipsis);
+            UiPaint.DrawTextLeft(g, L10n.T("lang." + L10n.Current), Font, textRect, fore, TextFormatFlags.EndEllipsis);
 
             // 下拉箭头
             UiPaint.DrawChevron(g, new Rectangle(Width - 26, (Height - 12) / 2, 14, 12),
@@ -261,7 +261,7 @@ namespace VideoDownloader.UI
                     ? new Font(Font, FontStyle.Bold) : Font;
                 try
                 {
-                    UiPaint.DrawTextLeft(g, L10n.Languages[i], font,
+                    UiPaint.DrawTextLeft(g, L10n.T("lang." + L10n.Codes[i]), font,
                         new Rectangle(row.X + 10, row.Y, row.Width - 56, row.Height), fore,
                         TextFormatFlags.EndEllipsis);
                 }

@@ -399,16 +399,16 @@ public sealed class UiFollowingManagerForm : Form
             AutoStart = false,
             ShowInTaskbar = false
         };
-        var logForm = MdiShell.Open(new UiLiveLogForm("同步关注列表", sync.RequestStop));
-        sync.LogLine += line => logForm.Append(line);
+        var main = MdiShell.Host?.MainForm;
+        main?.AppendBackgroundLog("[同步关注] 后台读取中，日志显示在主窗口「运行日志」面板。");
+        sync.LogLine += line => main?.AppendBackgroundLog(line);
         sync.Completed += (_, _) =>
         {
             var items = sync.Items;
             if (items.Count == 0)
             {
                 var warning = "本次未抓到任何博主，已保留原有订阅（不会误标记取关）。" + sync.Diagnostics;
-                logForm.Append("[警告] " + warning);
-                logForm.MarkFinished("0 位（保留原列表）");
+                main?.AppendBackgroundLog("[警告] " + warning);
                 _status.Text = warning;
             }
             else
@@ -417,8 +417,7 @@ public sealed class UiFollowingManagerForm : Form
                 _view.Clear();
                 foreach (var e in _store.Entries.OrderBy(e => e.Followed ? 0 : 1).ThenBy(e => e.Nickname)) _view.Add(e);
                 var summary = $"共 {_store.Entries.Count} 位博主，新增 {added} 位  ·  {sync.Diagnostics}";
-                logForm.Append("[完成] " + summary);
-                logForm.MarkFinished($"{items.Count} 位");
+                main?.AppendBackgroundLog("[完成] " + summary);
                 _status.Text = "同步完成：" + summary;
             }
             try { BeginInvoke(new Action(sync.Close)); } catch { /* ignore */ }

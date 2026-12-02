@@ -53,6 +53,29 @@ public sealed class HistoryStore
         Save();
     }
 
+    /// <summary>
+    /// 老版本历史只有作者昵称、没有 sec_uid。用户为头像追更绑定主页后回写历史，
+    /// 之后作者档案按稳定的 sec_uid 聚合，头像追更可直接定位主页。
+    /// </summary>
+    public int UpdateAuthorIdentity(string authorName, string secUid, string avatar)
+    {
+        if (string.IsNullOrWhiteSpace(authorName) || string.IsNullOrWhiteSpace(secUid)) return 0;
+        var changed = 0;
+        foreach (var entry in Entries)
+        {
+            if (!string.Equals(entry.Author, authorName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!string.Equals(entry.AuthorSecUid, secUid, StringComparison.OrdinalIgnoreCase))
+            {
+                entry.AuthorSecUid = secUid;
+                changed++;
+            }
+            if (string.IsNullOrWhiteSpace(entry.AuthorAvatar) && !string.IsNullOrWhiteSpace(avatar))
+                entry.AuthorAvatar = avatar;
+        }
+        if (changed > 0) Save();
+        return changed;
+    }
+
     public void Clear()
     {
         _map.Clear();

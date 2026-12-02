@@ -17,6 +17,12 @@ public sealed class UiMdiHostForm : Form
 {
     public UiMainForm MainForm { get; private set; }
     private readonly Timer _launchTimer = new Timer { Interval = 600 };
+    private MdiClient _mdiClient;
+    private ToolStripMenuItem _windowMenu;
+    private ToolStripMenuItem _cascadeMenu;
+    private ToolStripMenuItem _tileHMenu;
+    private ToolStripMenuItem _tileVMenu;
+    private ToolStripMenuItem _closeAllMenu;
 
     public UiMdiHostForm()
     {
@@ -30,28 +36,33 @@ public sealed class UiMdiHostForm : Form
         BackColor = Theme.Abyss;
         Font = Theme.FontUi;
 
-        foreach (Control c in Controls.OfType<MdiClient>())
+        foreach (var c in Controls.OfType<MdiClient>())
         {
+            _mdiClient = c;
             c.BackColor = Theme.Abyss;
             c.Dock = DockStyle.Fill;
         }
 
         var menu = new MenuStrip { Font = Theme.FontUi };
-        var windowMenu = new ToolStripMenuItem("窗口(&W)") { Name = "windowMenu" };
-        windowMenu.DropDownItems.Add(new ToolStripMenuItem("层叠", null, (_, _) => LayoutMdi(MdiLayout.Cascade)));
-        windowMenu.DropDownItems.Add(new ToolStripMenuItem("水平平铺", null, (_, _) => LayoutMdi(MdiLayout.TileHorizontal)));
-        windowMenu.DropDownItems.Add(new ToolStripMenuItem("垂直平铺", null, (_, _) => LayoutMdi(MdiLayout.TileVertical)));
-        windowMenu.DropDownItems.Add(new ToolStripSeparator());
-        var closeAll = new ToolStripMenuItem("关闭所有子窗口", null, (_, _) =>
+        _windowMenu = new ToolStripMenuItem("窗口(&W)") { Name = "windowMenu" };
+        _cascadeMenu = new ToolStripMenuItem("层叠", null, (_, _) => LayoutMdi(MdiLayout.Cascade));
+        _tileHMenu = new ToolStripMenuItem("水平平铺", null, (_, _) => LayoutMdi(MdiLayout.TileHorizontal));
+        _tileVMenu = new ToolStripMenuItem("垂直平铺", null, (_, _) => LayoutMdi(MdiLayout.TileVertical));
+        _closeAllMenu = new ToolStripMenuItem("关闭所有子窗口", null, (_, _) =>
         {
             foreach (var child in MdiChildren.ToList())
                 if (child != MainForm) child.Close();
         });
-        windowMenu.DropDownItems.Add(closeAll);
-        menu.Items.Add(windowMenu);
-        menu.MdiWindowListItem = windowMenu;
+        _windowMenu.DropDownItems.Add(_cascadeMenu);
+        _windowMenu.DropDownItems.Add(_tileHMenu);
+        _windowMenu.DropDownItems.Add(_tileVMenu);
+        _windowMenu.DropDownItems.Add(new ToolStripSeparator());
+        _windowMenu.DropDownItems.Add(_closeAllMenu);
+        menu.Items.Add(_windowMenu);
+        menu.MdiWindowListItem = _windowMenu;
         MainMenuStrip = menu;
         Controls.Add(menu);
+        RefreshLanguage();
 
         _launchTimer.Tick += (_, _) =>
         {
@@ -65,7 +76,37 @@ public sealed class UiMdiHostForm : Form
             var args = SingleInstance.TakePending();
             if (args != null) HandleLaunchArgs(args);
         };
+        Resize += (_, _) => FitMainChild();
         FormClosed += (_, _) => { _launchTimer.Stop(); MdiShell.Host = null; };
+    }
+
+    /// <summary>刷新 MDI 宿主菜单文字（主工作区切换语言时同步调用）。</summary>
+    public void RefreshLanguage()
+    {
+        if (_windowMenu == null) return;
+        _windowMenu.Text = L10n.T("menu.window");
+        _cascadeMenu.Text = L10n.T("menu.cascade");
+        _tileHMenu.Text = L10n.T("menu.tileH");
+        _tileVMenu.Text = L10n.T("menu.tileV");
+        _closeAllMenu.Text = L10n.T("menu.closeAll");
+    }
+
+    /// <summary>
+    /// 把主工作区精确贴合 MdiClient。
+    /// .NET Framework 下无边框 MDI 子窗体设为 Maximized 时，Windows 仍按带标题栏的
+    /// 非客户区计算位置，导致子窗体比 MdiClient 上移约 29px —— 顶栏被菜单/标题栏裁掉。
+    /// 改为 Normal + 显式 Bounds，宿主缩放时重新贴合即可彻底避免。
+    /// </summary>
+    private void FitMainChild()
+    {
+        if (MainForm == null || MainForm.IsDisposed) return;
+        if (_mdiClient == null || _mdiClient.IsDisposed) return;
+        var rect = _mdiClient.ClientRectangle;
+        if (rect.Width <= 0 || rect.Height <= 0) return;
+        if (MainForm.WindowState != FormWindowState.Normal)
+            MainForm.WindowState = FormWindowState.Normal;
+        var desired = new Rectangle(rect.Location, rect.Size);
+        if (MainForm.Bounds != desired) MainForm.Bounds = desired;
     }
 
     private void CreateMainChild()
@@ -81,8 +122,8 @@ public sealed class UiMdiHostForm : Form
             ShowInTaskbar = false,
             Text = "主工作区"
         };
-        MainForm.WindowState = FormWindowState.Maximized;
         MainForm.Show();
+        FitMainChild();
         MainForm.BringToFront();
     }
 

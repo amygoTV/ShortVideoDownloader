@@ -62,7 +62,7 @@ public sealed partial class UiMainForm : Form
     {
         Text = Theme.AppTitle;
         ClientSize = new Size(1140, 900);
-        // 最小尺寸必须能容纳：固定行(120+138+116+108=482) + 队列区保底(~260) + 内外边距(~70)。
+        // 最小尺寸必须能容纳：固定行(120+138+116=374) + 队列区保底(~260) + 内外边距(~70)。
         // 固定行不能再压缩——选项区三行 + 操作区两行各有内容高度下限，
         // 压低会导致第三行日期筛选和开始按钮被裁切（实测 126/100/92 会复现）。
         // 保障队列区空间的正确做法是提高窗口最小高度，而非压缩固定行。
@@ -76,7 +76,7 @@ public sealed partial class UiMainForm : Form
         SingleMode = new ThemedRadio { Text = "单链接", Group = "mode", Checked = true, Width = 78 };
         BatchMode = new ThemedRadio { Text = "批量链接", Group = "mode", Width = 92 };
         AuthorMode = new ThemedRadio { Text = "作者主页", Group = "mode", Width = 92 };
-        UrlBox = new ThemedInput(multiline: true) { Placeholder = "粘贴视频链接，每行一个（批量模式）", Height = 66 };
+        UrlBox = new ThemedInput(multiline: true) { Placeholder = L10n.T("input.placeholder"), Height = 66 };
         AddButton = FlatButton.Primary("加入队列", "add");
         BrowserButton = FlatButton.Secondary("内置浏览器", "open");
         BrowserButton.Width = 116;
@@ -178,7 +178,7 @@ public sealed partial class UiMainForm : Form
     {
         var root = _root = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5,
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4,
             Padding = new Padding(Theme.Metrics.Space4), BackColor = Theme.Bg
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -187,8 +187,7 @@ public sealed partial class UiMainForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 120)); // 输入
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 138)); // 选项（三行）
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // 队列
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 116)); // 目录/操作
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 108)); // 日志
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 116)); // 目录/操作（日志已移到全局共享底栏）
         Controls.Add(root);
 
         // ── 输入卡片 ──
@@ -370,11 +369,7 @@ public sealed partial class UiMainForm : Form
         progressRow.Controls.Add(CancelOpButton);
         actionCard.Controls.Add(progressRow);
         actionCard.Controls.Add(folderRow);
-
-        // ── 日志卡片 ──
-        var logCard = Card(4);
-        LogBox.Dock = DockStyle.Fill;
-        logCard.Controls.Add(LogBox);
+        // 日志面板不再属于首页：已移到 _shellBody 底部，所有页面共享（见 BuildAppShell）。
     }
 
     private Panel Card(int row)
@@ -463,7 +458,7 @@ public sealed partial class UiMainForm : Form
         });
         QueueGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            HeaderText = "状态", DataPropertyName = "Status", Width = 110, ReadOnly = true
+            HeaderText = L10n.T("col.status"), DataPropertyName = "StatusDisplay", Width = 110, ReadOnly = true
         });
         QueueGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
@@ -620,11 +615,11 @@ public sealed partial class UiMainForm : Form
         var text = UrlBox.Text.Trim();
         if (text.Length == 0)
         {
-            MessageBox.Show(this, "请先粘贴视频链接。", "提示");
+            MessageBox.Show(this, L10n.T("msg.pasteLink"), L10n.T("title.hint"));
             return;
         }
 
-        SetBusy(true, "读取链接...");
+        SetBusy(true, L10n.T("status.readingLinks"));
         _cts = new CancellationTokenSource();
         try
         {
@@ -655,7 +650,7 @@ public sealed partial class UiMainForm : Form
                 var urls = ExtractUrls(text);
                 if (urls.Count == 0)
                 {
-                    MessageBox.Show(this, "没有识别到有效链接。", "提示");
+                    MessageBox.Show(this, L10n.T("msg.noLink"), L10n.T("title.hint"));
                     return;
                 }
 
@@ -667,8 +662,8 @@ public sealed partial class UiMainForm : Form
                     if (urls.Count == 0)
                     {
                         MessageBox.Show(this,
-                            "这是作者主页链接，不是单个作品。\n" +
-                            "请把上面的输入方式切换成“作者主页”，再点“加入队列”。", "提示");
+                            L10n.T("msg.profileHint") + "\n" + L10n.T("msg.switchProfile"),
+                            L10n.T("title.hint"));
                         return;
                     }
                 }
@@ -690,18 +685,18 @@ public sealed partial class UiMainForm : Form
             }
 
             UrlBox.Clear();
-            StatusText.Text = $"队列共 {_queue.Count} 条";
+            StatusText.Text = string.Format(L10n.T("msg.queueCount"), _queue.Count);
             RefreshGrids();
         }
         catch (OperationCanceledException)
         {
-            StatusText.Text = "已取消";
+            StatusText.Text = L10n.T("msg.cancelled");
         }
         catch (Exception ex)
         {
-            StatusText.Text = "读取失败";
-            Log("读取失败：" + ex.Message);
-            MessageBox.Show(this, ex.Message, "读取失败");
+            StatusText.Text = L10n.T("msg.readFailed");
+            Log(L10n.T("msg.readFailed") + "：" + ex.Message);
+            MessageBox.Show(this, ex.Message, L10n.T("msg.readFailed"));
         }
         finally
         {
@@ -739,9 +734,9 @@ public sealed partial class UiMainForm : Form
             AutoStart = false,
             ShowInTaskbar = false
         };
-        var logForm = MdiShell.Open(new UiLiveLogForm("读取抖音主页", reader.RequestStop));
+        Log(L10n.T("status.readingProfile"));
         var done = new TaskCompletionSource<bool>();
-        reader.LogLine += line => logForm.Append(line);
+        reader.LogLine += line => AppendBackgroundLog(line);
         reader.Completed += async (_, _) =>
         {
             try { await reader.FinishHeadlessAsync(); } catch { /* ignore */ }
@@ -754,8 +749,7 @@ public sealed partial class UiMainForm : Form
             }
             var summary = $"视频 {reader.Items.Count} 条，新增 {added} 条，" +
                           $"图文跳过 {reader.ImagePostCount} 条，筛选掉 {reader.FilteredCount} 条";
-            logForm.Append("[完成] " + summary);
-            logForm.MarkFinished(summary);
+            Log("[完成] " + summary);
             BeginInvoke(new Action(() => { RefreshGrids(); reader.Close(); }));
             Log("抖音主页读取完成：" + summary);
             if (!string.IsNullOrWhiteSpace(reader.CookieFile) && File.Exists(reader.CookieFile))
@@ -829,7 +823,7 @@ public sealed partial class UiMainForm : Form
             if (item.Platform == "douyin") continue;
             if (!string.IsNullOrWhiteSpace(item.VideoId) && !string.IsNullOrWhiteSpace(item.Title)) continue;
 
-            StatusText.Text = $"读取视频信息 {i + 1}/{items.Count} ...";
+            StatusText.Text = string.Format(L10n.T("status.readingInfo"), i + 1, items.Count);
             try
             {
                 var info = await _service.GetInfoAsync(item.Url, CurrentCookieSource(), ct);
@@ -897,24 +891,24 @@ public sealed partial class UiMainForm : Form
         if (_busy) return;
         if (!_queue.Any(i => i.Selected))
         {
-            MessageBox.Show(this, "请先在队列里勾选要下载的视频。", "提示");
+            MessageBox.Show(this, L10n.T("msg.selectItems"), L10n.T("title.hint"));
             return;
         }
         var folder = FolderBox.Text.Trim();
         if (folder.Length == 0)
         {
-            MessageBox.Show(this, "请选择保存目录。", "提示");
+            MessageBox.Show(this, L10n.T("msg.selectFolder"), L10n.T("title.hint"));
             return;
         }
         try { Directory.CreateDirectory(folder); }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "保存目录不可用：" + ex.Message, "提示");
+            MessageBox.Show(this, string.Format(L10n.T("msg.folderUnavailable"), ex.Message), L10n.T("title.hint"));
             return;
         }
 
         SaveLastFolder(folder);
-        SetBusy(true, "准备下载...");
+        SetBusy(true, L10n.T("status.preparing"));
         OverallBar.Value = 0;
         _cts = new CancellationTokenSource();
         try
@@ -926,7 +920,7 @@ public sealed partial class UiMainForm : Form
                 var total = Math.Max(p.Total, 1);
                 OverallBar.Value = (int)VideoDownloader.Compat.MathCompat.Clamp(
                     (p.Done + Math.Min(Math.Max(p.CurrentPercent, 0), 100) / 100.0) * 100.0 / total, 0, 100);
-                StatusText.Text = p.Status;
+                StatusText.Text = LocalizeBatchStatus(p.Status);
             });
 
             await manager.RunAsync(folder, SelectedTag(QualityBox), CurrentCookieSource(),
@@ -935,19 +929,19 @@ public sealed partial class UiMainForm : Form
                 KeywordBox.Text.Trim(), overall, new Progress<string>(Log), _cts.Token);
 
             OverallBar.Value = 100;
-            StatusText.Text = "全部处理完成";
-            Log("队列处理完成。");
+            StatusText.Text = L10n.T("msg.done");
+            Log(L10n.T("msg.done"));
         }
         catch (OperationCanceledException)
         {
-            StatusText.Text = "已取消";
-            Log("已取消");
+            StatusText.Text = L10n.T("msg.cancelled");
+            Log(L10n.T("msg.cancelled"));
         }
         catch (Exception ex)
         {
-            StatusText.Text = "下载失败";
-            Log("下载失败：" + ex.Message);
-            MessageBox.Show(this, ex.Message, "下载失败");
+            StatusText.Text = L10n.T("msg.downloadFailed");
+            Log(L10n.T("msg.downloadFailed") + "：" + ex.Message);
+            MessageBox.Show(this, ex.Message, L10n.T("msg.downloadFailed"));
         }
         finally
         {
@@ -960,7 +954,7 @@ public sealed partial class UiMainForm : Form
 
     private void Cancel_Click(object sender, EventArgs e)
     {
-        StatusText.Text = "正在取消...";
+        StatusText.Text = L10n.T("status.cancelling");
         _cts?.Cancel();
     }
 
@@ -981,7 +975,7 @@ public sealed partial class UiMainForm : Form
         var folder = FolderBox.Text.Trim();
         if (folder.Length == 0 || !Directory.Exists(folder))
         {
-            MessageBox.Show(this, "保存目录还不存在。", "提示");
+            MessageBox.Show(this, L10n.T("msg.folderMissing"), L10n.T("title.hint"));
             return;
         }
         try { Process.Start("explorer.exe", $"\"{folder}\""); }
@@ -998,9 +992,8 @@ public sealed partial class UiMainForm : Form
         if (!string.IsNullOrWhiteSpace(preselect) && LoginStateStore.IsLoggedIn(preselect))
         {
             var answer = MessageBox.Show(this,
-                $"{preselect} 的登录 Cookie 已在软件内全局生效（{BrowserSession.GlobalCookieCount()} 条），无需重复登录。\n\n" +
-                "点「是」直接沿用现有登录态；点「否」打开登录窗口以便换账号。",
-                "已登录", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                string.Format(L10n.T("msg.reuseCookie"), preselect, BrowserSession.GlobalCookieCount()),
+                L10n.T("title.alreadyLoggedIn"), MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (answer == DialogResult.Yes)
             {
                 BrowserSession.RebuildAllCookies();
@@ -1032,7 +1025,7 @@ public sealed partial class UiMainForm : Form
                     SelectCookieTag("file");
                     Log($"已应用 {platformKey} 的 Cookie（全局 {BrowserSession.GlobalCookieCount()} 条）");
                     RefreshLoginStates();
-                    StatusText.Text = "Cookie 已全局生效：" + Path.GetFileName(_cookieFile);
+                    StatusText.Text = string.Format(L10n.T("status.cookieGlobal"), Path.GetFileName(_cookieFile));
                 }
             };
             login.ShowDialog(this);
@@ -1102,7 +1095,7 @@ public sealed partial class UiMainForm : Form
         if (QueueGrid.CurrentRow?.DataBoundItem is DownloadItem item)
         {
             _queue.Remove(item);
-            StatusText.Text = $"队列共 {_queue.Count} 条";
+            StatusText.Text = string.Format(L10n.T("msg.queueCount"), _queue.Count);
             RefreshGrids();
         }
     }
@@ -1111,7 +1104,7 @@ public sealed partial class UiMainForm : Form
     {
         if (_busy) return;
         _queue.Clear();
-        StatusText.Text = "队列已清空";
+        StatusText.Text = L10n.T("status.queueCleared");
         RefreshGrids();
     }
 
@@ -1119,8 +1112,8 @@ public sealed partial class UiMainForm : Form
     {
         if (_busy) return;
         var result = MessageBox.Show(this,
-            "清空后已下载记录会丢失，下次批量下载将不再自动跳过。确定清空？",
-            "清空历史", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            L10n.T("msg.clearHistoryConfirm"),
+            L10n.T("title.clearHistory"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (result != DialogResult.Yes) return;
         _history.Clear();
         Log("历史记录已清空。");
@@ -1136,7 +1129,7 @@ public sealed partial class UiMainForm : Form
             if (File.Exists(entry.FilePath))
                 Process.Start(new ProcessStartInfo(entry.FilePath) { UseShellExecute = true });
             else
-                MessageBox.Show(this, "文件不存在：" + entry.FilePath, "提示");
+                MessageBox.Show(this, string.Format(L10n.T("msg.fileMissing"), entry.FilePath), L10n.T("title.hint"));
         }
         catch (Exception ex) { Log("打开文件失败：" + ex.Message); }
     }
@@ -1153,12 +1146,28 @@ public sealed partial class UiMainForm : Form
         catch (Exception ex) { Log("打开失败：" + ex.Message); }
     }
 
+    /// <summary>把下载管理器的中文进度提示转成当前语言（内部状态不改动）。</summary>
+    private static string LocalizeBatchStatus(string status)
+    {
+        if (string.IsNullOrEmpty(status)) return status;
+        if (status.StartsWith("准备：", StringComparison.Ordinal))
+            return string.Format(L10n.T("batch.preparing"), status.Substring(3));
+        var m = Regex.Match(status, @"^进度 (\d+)/(\d+)$");
+        if (m.Success)
+            return string.Format(L10n.T("batch.progress"), m.Groups[1].Value, m.Groups[2].Value);
+        m = Regex.Match(status, @"^下载中：(.+?)\s+([\d.]+)%\s+(.*)$");
+        if (m.Success)
+            return string.Format(L10n.T("batch.downloading"), m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value);
+        return status;
+    }
+
     /// <summary>语言切换后刷新首页所有可见文本（不重建界面，保留队列状态）。</summary>
     private void RefreshHomeTexts()
     {
         if (InvokeRequired) { BeginInvoke(new Action(RefreshHomeTexts)); return; }
         try
         {
+            UrlBox.Placeholder = L10n.T("input.placeholder");
             SingleMode.Text = L10n.T("mode.single");
             BatchMode.Text = L10n.T("mode.batch");
             AuthorMode.Text = L10n.T("mode.author");
@@ -1424,6 +1433,17 @@ public sealed partial class UiMainForm : Form
         LogBox.AppendLine($"[{DateTime.Now:HH:mm:ss}] {message}");
     }
 
+    /// <summary>
+    /// 后台读取日志：直接写入主窗口「运行日志」滚动面板，不再弹出独立日志窗口。
+    /// 公开给 MDI 中的其它子窗体（如订阅管理）调用。
+    /// </summary>
+    public void AppendBackgroundLog(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return;
+        if (InvokeRequired) { BeginInvoke(new Action<string>(AppendBackgroundLog), line); return; }
+        if (LogBox != null && !LogBox.IsDisposed) LogBox.AppendLine(line);
+    }
+
     private void RefreshGrids()
     {
         if (InvokeRequired) { BeginInvoke(new Action(RefreshGrids)); return; }
@@ -1553,10 +1573,11 @@ public sealed partial class UiMainForm : Form
         if (result.Available && !string.IsNullOrWhiteSpace(result.ReleaseUrl))
             ShowUpdatePrompt(result);
         else if (!string.IsNullOrWhiteSpace(result.Error))
-            MessageBox.Show(this, "检查更新失败：" + result.Error, "检查更新",
+            MessageBox.Show(this, string.Format(L10n.T("msg.updateFailed"), result.Error), L10n.T("title.checkUpdate"),
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
         else
-            MessageBox.Show(this, "当前已是最新版本（v" + UpdateChecker.Version + "）。", "检查更新");
+            MessageBox.Show(this, string.Format(L10n.T("msg.latestVersion"), "v" + UpdateChecker.Version),
+                L10n.T("title.checkUpdate"));
     }
 
     private async Task CheckUpdateAsync()
@@ -1576,14 +1597,14 @@ public sealed partial class UiMainForm : Form
         try
         {
             var notes = (result.ReleaseNotes ?? "").Trim();
-            if (notes.Length > 600) notes = notes.Substring(0, 600) + "\n…（完整内容见发布页）";
+            if (notes.Length > 600) notes = notes.Substring(0, 600) + L10n.T("note.notesTruncated");
 
             var hasAsset = !string.IsNullOrWhiteSpace(result.AssetUrl);
-            var message = $"发现新版本 {result.LatestVersion}（当前 {UpdateChecker.Version}）。";
+            var message = string.Format(L10n.T("msg.newVersion"), result.LatestVersion, UpdateChecker.Version);
             if (notes.Length > 0) message += "\n\n" + notes;
-            message += hasAsset ? "\n\n是否下载更新包？" : "\n\n是否打开发布页面？";
+            message += hasAsset ? "\n\n" + L10n.T("msg.downloadAsset") : "\n\n" + L10n.T("msg.openRelease");
 
-            var answer = MessageBox.Show(this, message, "发现新版本",
+            var answer = MessageBox.Show(this, message, L10n.T("title.newVersion"),
                 hasAsset ? MessageBoxButtons.YesNoCancel : MessageBoxButtons.YesNo,
                 MessageBoxIcon.Information);
             if (answer != DialogResult.Yes) return;
@@ -1611,7 +1632,7 @@ public sealed partial class UiMainForm : Form
                 "Downloads", "updates");
             Directory.CreateDirectory(dir);
 
-            SetBusy(true, "正在下载更新包...");
+            SetBusy(true, L10n.T("status.downloadingUpdate"));
             var progress = new Progress<UpdateProgress>(p => ReportUpdateProgress(p));
             Log($"开始下载更新包：{result.AssetName}");
 
@@ -1621,9 +1642,8 @@ public sealed partial class UiMainForm : Form
             var size = new FileInfo(path).Length;
             Log($"更新包下载完成：{path}（{size / 1024.0 / 1024.0:0.0} MB）");
             var answer = MessageBox.Show(this,
-                $"更新包已下载到：\n{path}\n\n大小 {size / 1024.0 / 1024.0:0.0} MB。\n\n" +
-                "请关闭本程序后，解压覆盖程序目录即可完成升级。\n\n现在打开所在文件夹吗？",
-                "更新包已下载", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                string.Format(L10n.T("msg.updateDownloaded"), path, $"{size / 1024.0 / 1024.0:0.0}"),
+                L10n.T("title.updateDownloaded"), MessageBoxButtons.YesNo, MessageBoxIcon.Information);
             if (answer == DialogResult.Yes)
                 Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"")
                 { UseShellExecute = true });
@@ -1631,8 +1651,8 @@ public sealed partial class UiMainForm : Form
         catch (Exception ex)
         {
             SetBusy(false);
-            Log("更新包下载失败：" + ex.Message);
-            MessageBox.Show(this, "下载更新包失败：\n" + ex.Message, "检查更新",
+            Log(string.Format(L10n.T("msg.updateDownloadFailed"), ex.Message));
+            MessageBox.Show(this, string.Format(L10n.T("msg.updateDownloadFailed"), ex.Message), L10n.T("title.checkUpdate"),
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }

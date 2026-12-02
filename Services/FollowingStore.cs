@@ -191,6 +191,63 @@ namespace VideoDownloader.Services
             }
         }
 
+        /// <summary>
+        /// 从"任务档案"点击作者头像时调用：确保该作者存在且订阅开启，
+        /// 并用已下载历史作为初值，避免把已经下载过的作品当成新增追更。
+        /// </summary>
+        public void EnsureSubscribedFromArchive(string secUid, string nickname, string avatar)
+        {
+            if (string.IsNullOrWhiteSpace(secUid)) return;
+            lock (_gate)
+            {
+                var e = _entries.FirstOrDefault(x => string.Equals(x.SecUid, secUid, StringComparison.OrdinalIgnoreCase));
+                if (e == null)
+                {
+                    e = new FollowingEntry
+                    {
+                        SecUid = secUid,
+                        Nickname = string.IsNullOrWhiteSpace(nickname) ? secUid : nickname,
+                        Avatar = avatar ?? "",
+                        Subscribed = true,
+                        Followed = true,
+                        Note = "任务档案头像追更"
+                    };
+                    e.AddedAt = DateTime.Now;
+                    _entries.Add(e);
+                }
+                else
+                {
+                    e.Subscribed = true;
+                    e.Paused = false;
+                    e.Followed = true;
+                    if (string.IsNullOrWhiteSpace(e.Avatar) && !string.IsNullOrWhiteSpace(avatar))
+                        e.Avatar = avatar;
+                }
+                Save();
+            }
+        }
+
+        /// <summary>
+        /// 把已下载历史中的作品 ID 作为"已追更"初值写入（不更新 LastCheck），
+        /// 这样首次从头像追更时不会把历史作品重复加入队列。
+        /// </summary>
+        public void SeedDownloadedIds(string secUid, IEnumerable<string> awemeIds)
+        {
+            if (string.IsNullOrWhiteSpace(secUid) || awemeIds == null) return;
+            lock (_gate)
+            {
+                var e = _entries.FirstOrDefault(x => string.Equals(x.SecUid, secUid, StringComparison.OrdinalIgnoreCase));
+                if (e == null) return;
+                var changed = false;
+                foreach (var id in awemeIds)
+                {
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+                    if (e.DownloadedIds.Add(id)) changed = true;
+                }
+                if (changed) Save();
+            }
+        }
+
         /// <summary>记录某博主已追更到的作品，返回其中真正新增（此前未记录）的 ID。</summary>
         public List<string> MarkAwemes(string secUid, IEnumerable<string> awemeIds)
         {
