@@ -75,23 +75,23 @@ jobs:
           }
 
       - name: Windows selftests
-        shell: pwsh
+        # WinExe 子系统程序在 PowerShell 里不会可靠设置 $LASTEXITCODE，
+        # 必须用 bash 直接取退出码，否则 "exit " 会被当成成功判定失败。
+        shell: bash
         run: |
-          $exe = "bin/Release/net48/VideoDownloader.exe"
-          $tests = @(
-            "--version",
-            "--lang-selftest",
-            "--lang-pages-selftest",
-            "--mdi-selftest",
-            "--cookie-selftest",
-            "--following-test"
-          )
+          set -u
+          EXE="bin/Release/net48/VideoDownloader.exe"
           # --update-selftest 要求线上版本 == 本地版本，必须等 Release 发布后再跑。
-          foreach ($t in $tests) {
-            Write-Host "=== $t ==="
-            & $exe $t
-            if ($LASTEXITCODE -ne 0) { throw "Selftest failed: $t (exit $LASTEXITCODE)" }
-          }
+          for t in --version --lang-selftest --lang-pages-selftest \
+                   --mdi-selftest --cookie-selftest --following-test; do
+            echo "=== $t ==="
+            "$EXE" "$t"
+            code=$?
+            if [ "$code" -ne 0 ]; then
+              echo "::error::Selftest failed: $t (exit $code)"
+              exit "$code"
+            fi
+          done
 
       - name: Package Windows zip
         shell: pwsh
