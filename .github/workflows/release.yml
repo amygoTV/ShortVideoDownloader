@@ -211,19 +211,23 @@ jobs:
           path: win-artifact
 
       - name: Extract and verify updater
-        shell: pwsh
+        # 与 Windows 自检同理：WinExe 在 PowerShell 下 $LASTEXITCODE 不可靠。
+        shell: bash
         run: |
-          $zip = Get-ChildItem "win-artifact/*.zip" | Select-Object -First 1
-          if (-not $zip) { throw "No Windows zip artifact found" }
-          Expand-Archive -Path $zip.FullName -DestinationPath "win" -Force
-          $exe = "win/VideoDownloader.exe"
-          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          set -u
+          ZIP=$(ls win-artifact/*.zip 2>/dev/null | head -1)
+          if [ -z "$ZIP" ]; then echo "::error::No Windows zip artifact found"; exit 1; fi
+          mkdir -p win
+          unzip -oq "$ZIP" -d win
+          EXE="win/VideoDownloader.exe"
+          if [ ! -f "$EXE" ]; then echo "::error::Missing $EXE"; exit 1; fi
 
-          $ok = $false
-          for ($i = 1; $i -le 3; $i++) {
-            Write-Host "=== update-selftest attempt $i ==="
-            & $exe --update-selftest
-            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
-            Start-Sleep -Seconds 10
-          }
-          if (-not $ok) { throw "update-selftest failed after Release" }
+          for i in 1 2 3; do
+            echo "=== update-selftest attempt $i ==="
+            "$EXE" --update-selftest
+            code=$?
+            if [ "$code" -eq 0 ]; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::update-selftest failed after Release"
+          exit 1
