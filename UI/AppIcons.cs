@@ -221,31 +221,54 @@ namespace VideoDownloader.UI
                 icon.Save(fs);
         }
 
+        private static Icon _appIcon;
+
+        /// <summary>
+        /// 应用窗口图标（任务栏 / 标题栏 / Alt+Tab）。
+        /// 从嵌入的多尺寸 app.ico 资源流加载，图标句柄由 Icon 自身持有，
+        /// 不依赖临时位图的 HICON，避免任务栏在大图标 / DPI 缩放场景下显示空白。
+        /// </summary>
         public static Icon MakeIcon()
         {
-            // 用 32x32 位图构造图标；Windows 会按需缩放。
-            using (var bmp = new Bitmap(32, 32))
+            if (_appIcon != null) return _appIcon;
+            try
+            {
+                var asm = typeof(AppIcons).Assembly;
+                using (var stream = asm.GetManifestResourceStream("VideoDownloader.app.ico"))
+                {
+                    if (stream != null)
+                    {
+                        _appIcon = new Icon(stream);
+                        return _appIcon;
+                    }
+                }
+            }
+            catch { /* 回退到动态绘制 */ }
+
+            // 兜底：资源缺失时用 256x256 多尺寸无关的位图构造（仍比 32x32 稳）。
+            using (var bmp = new Bitmap(256, 256))
             {
                 using (var g = Graphics.FromImage(bmp))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     using (var bg = new LinearGradientBrush(
-                        new Rectangle(0, 0, 32, 32),
-                        Color.FromArgb(0x25, 0x63, 0xD9),
-                        Color.FromArgb(0x12, 0x3A, 0x8C), 45f))
+                        new Rectangle(0, 0, 256, 256),
+                        Color.FromArgb(0x22, 0xD3, 0xEE),
+                        Color.FromArgb(0xA8, 0x55, 0xF7), 45f))
                     {
-                        g.FillRectangle(bg, 0, 0, 32, 32);
+                        g.FillRectangle(bg, 0, 0, 256, 256);
                     }
-                    using (var pen = new Pen(Color.White, 2.4f))
+                    using (var pen = new Pen(Color.White, 15f))
                     {
                         pen.StartCap = LineCap.Round;
                         pen.EndCap = LineCap.Round;
-                        g.DrawLine(pen, 16, 7, 16, 24);
-                        g.DrawLine(pen, 10, 18, 16, 24);
-                        g.DrawLine(pen, 22, 18, 16, 24);
+                        g.DrawLine(pen, 128, 62, 128, 182);
+                        g.DrawLine(pen, 78, 132, 128, 182);
+                        g.DrawLine(pen, 178, 132, 128, 182);
                     }
                 }
-                return Icon.FromHandle(bmp.GetHicon());
+                _appIcon = Icon.FromHandle(bmp.GetHicon());
+                return _appIcon;
             }
         }
     }

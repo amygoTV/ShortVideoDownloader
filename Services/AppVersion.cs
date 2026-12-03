@@ -16,14 +16,14 @@ namespace VideoDownloader.Services
     public static class AppVersion
     {
         /// <summary>当前语义化版本。发布时递增：修复=补丁号，功能=次版本号，架构=主版本号。</summary>
-        public const string Version = "1.3.3";
+        public const string Version = "1.3.4";
 
         /// <summary>本版发布日期（yyyy-MM-dd）。</summary>
         public const string Released = "2026-12-03";
 
         /// <summary>本版一句话摘要，用于 --version 与关于界面。</summary>
         public const string Summary =
-            "运行日志栏收进右侧内容区，不再跨越左侧导航栏；平台登录卡与青紫主题保持。";
+            "修复任务栏图标偶发丢失：改用嵌入多尺寸 ico 资源，青紫渐变下载箭头；任务栏/标题栏/exe 图标稳定显示。";
 
         public static string Display => "v" + Version;
 
@@ -69,6 +69,9 @@ namespace VideoDownloader.Services
         /// <summary>找不到日志文件时的兜底内容，保证"更新日志"入口永远有东西可看。</summary>
         public const string FallbackChangelog =
             "# 更新日志\n\n" +
+            "## v1.3.4 (2026-12-03)\n" +
+            "- 修复任务栏图标偶发消失：图标改为嵌入的多尺寸 app.ico（16~256px 青紫渐变下载箭头），运行时从资源流加载，不再依赖 `Icon.FromHandle(GetHicon())` 的临时句柄。\n" +
+            "- 任务栏、窗口标题栏、Alt+Tab 与资源管理器 exe 图标统一为同一套多尺寸图标，DPI 缩放下不再空白。\n\n" +
             "## v1.3.3 (2026-12-03)\n" +
             "- 运行日志栏收进右侧内容区底部，不再覆盖左侧导航栏：新增页面宿主容器隔离切页层级，侧栏完整延伸到底部。\n\n" +
             "## v1.3.2 (2026-12-03)\n" +

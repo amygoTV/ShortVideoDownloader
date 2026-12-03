@@ -10,9 +10,9 @@
     <AssemblyName>VideoDownloader</AssemblyName>
     <RootNamespace>VideoDownloader</RootNamespace>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>1.3.3</Version>
-    <AssemblyVersion>1.3.3.0</AssemblyVersion>
-    <FileVersion>1.3.3.0</FileVersion>
+    <Version>1.3.4</Version>
+    <AssemblyVersion>1.3.4.0</AssemblyVersion>
+    <FileVersion>1.3.4.0</FileVersion>
     <Product>短视频下载器</Product>
     <Company>ShortVideoDownloader</Company>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
@@ -26,6 +26,8 @@
     <None Include="app.ico" />
     <None Include="CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Resources\Platforms\*.png" />
+    <!-- 应用图标作为嵌入资源：运行时按资源流加载，避免 Icon.FromHandle 的临时句柄在 DPI 缩放/任务栏大图标场景下丢失 -->
+    <EmbeddedResource Include="app.ico" LogicalName="VideoDownloader.app.ico" />
   </ItemGroup>
 
   <ItemGroup>
