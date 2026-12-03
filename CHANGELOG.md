@@ -19,7 +19,7 @@
 - macOS 首页、任务中心、关注与追更、设置页与全局日志栏全部落地；日志栏位于内容区底部，不横跨侧栏。
 - 追更弹层 macOS 端对等：任务数量 5/10/20/50/100/全部、画质选择、历史排重、新增作品自动进首页队列；全局日志显示跳过与新增数量。
 - 命令行自检：`--version` / `--selftest` / `--gui-selftest` / `--prepare-tools`；`--gui-selftest` 用 Avalonia.Headless 真正实例化主窗口与 11 个页面，捕捉「能编译但一打开就崩」。
-- GitHub Actions：macos-14 runner 真机构建双架构、跑自检、打包 `.app` 与 zip 并发布 Release。
+- GitHub Actions：macos-15 runner 真机构建双架构、跑自检、打包 `.app` 与 zip 并发布 Release。
 
 ### 修复
 - 抖音图标资源实际是 TikTok logo：替换为真正的抖音 SVG 并重新栅格化 PNG，同时修正 Windows `PlatformIcons.Get("douyin")` 错误别名到 `tiktok`。

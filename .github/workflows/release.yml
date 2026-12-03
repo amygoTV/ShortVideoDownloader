@@ -110,7 +110,8 @@ jobs:
   build-macos:
     name: Build macOS ${{ matrix.rid }}
     needs: version
-    runs-on: macos-14
+    # macos-14 runner 已于 2026-11-02 退役：label 已不被支持，job 会在 0 秒被取消（runner_id=0）。
+    runs-on: macos-15
     strategy:
       fail-fast: false
       matrix:
