@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using VideoDownloader.Compat;
+using VideoDownloader.Platform;
 
 namespace VideoDownloader.Services;
 
@@ -18,38 +19,57 @@ public sealed class ToolBootstrapper
     private static readonly HttpClient Http = CreateHttpClient();
     private static readonly TimeSpan HeaderTimeout = TimeSpan.FromSeconds(25);
 
-    // 国内直连 GitHub 经常超时，镜像放前面
-    private static readonly string[] YtDlpUrls =
-    {
-        "https://gh-proxy.com/https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
-        "https://ghfast.top/https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
-    };
+    /// <summary>当前平台的 yt-dlp 下载地址（Windows 用 .exe，macOS 用 yt-dlp_macos）。</summary>
+    private static readonly string[] YtDlpUrls = PlatformInfo.IsWindows
+        ? new[]
+        {
+            "https://gh-proxy.com/https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+            "https://ghfast.top/https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
+        }
+        : new[]
+        {
+            "https://gh-proxy.com/https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
+            "https://ghfast.top/https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
+        };
 
-    // npmmirror 的 ffmpeg-static：单个 exe 的 gzip，约 30 MB，国内速度快
-    private const string FfmpegGzUrl =
-        "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffmpeg-win32-x64.gz";
-    private const string FfprobeGzUrl =
-        "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffprobe-win32-x64.gz";
+    /// <summary>
+    /// ffmpeg 的 gzip 直链（npmmirror 的 ffmpeg-static，国内速度快）。
+    /// macOS 按 CPU 架构区分 darwin-arm64 / darwin-x64。
+    /// </summary>
+    private static readonly string FfmpegGzUrl = PlatformInfo.IsWindows
+        ? "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffmpeg-win32-x64.gz"
+        : (PlatformInfo.IsMacArm64
+            ? "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffmpeg-darwin-arm64.gz"
+            : "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffmpeg-darwin-x64.gz");
 
-    // 备用：BtbN 的完整压缩包（约 205 MB）
-    private static readonly string[] FfmpegZipUrls =
-    {
-        "https://gh-proxy.com/https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
-        "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-    };
+    private static readonly string FfprobeGzUrl = PlatformInfo.IsWindows
+        ? "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffprobe-win32-x64.gz"
+        : (PlatformInfo.IsMacArm64
+            ? "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffprobe-darwin-arm64.gz"
+            : "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffprobe-darwin-x64.gz");
+
+    // 备用：BtbN 的完整压缩包（约 205 MB）；仅 Windows 可用（macOS 无对应构建）
+    private static readonly string[] FfmpegZipUrls = PlatformInfo.IsWindows
+        ? new[]
+        {
+            "https://gh-proxy.com/https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+        }
+        : new string[0];
 
     public string ToolsDir { get; }
-    public string YtDlpPath => Path.Combine(ToolsDir, "yt-dlp.exe");
-    public string FfmpegPath => Path.Combine(ToolsDir, "ffmpeg.exe");
-    public string FfprobePath => Path.Combine(ToolsDir, "ffprobe.exe");
+    public string YtDlpPath => Path.Combine(ToolsDir, "yt-dlp" + PlatformInfo.ExeSuffix);
+    public string FfmpegPath => Path.Combine(ToolsDir, "ffmpeg" + PlatformInfo.ExeSuffix);
+    public string FfprobePath => Path.Combine(ToolsDir, "ffprobe" + PlatformInfo.ExeSuffix);
     public bool IsReady => File.Exists(YtDlpPath) && File.Exists(FfmpegPath);
 
     public ToolBootstrapper()
     {
         var appDir = AppContext.BaseDirectory;
-        var portableYtDlp = Path.Combine(appDir, "yt-dlp.exe");
-        var portableFfmpeg = Path.Combine(appDir, "ffmpeg.exe");
+        var portableYtDlp = Path.Combine(appDir, "yt-dlp" + PlatformInfo.ExeSuffix);
+        var portableFfmpeg = Path.Combine(appDir, "ffmpeg" + PlatformInfo.ExeSuffix);
 
         if (File.Exists(portableYtDlp) && File.Exists(portableFfmpeg))
         {
@@ -57,9 +77,7 @@ public sealed class ToolBootstrapper
             return;
         }
 
-        ToolsDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ShortVideoDownloader", "bin");
+        ToolsDir = Path.Combine(PlatformInfo.AppDataDir, "bin");
         Directory.CreateDirectory(ToolsDir);
     }
 
@@ -70,6 +88,7 @@ public sealed class ToolBootstrapper
             log.Report("正在下载 yt-dlp（约 24 MB）...");
             await DownloadFirstAsync(YtDlpUrls, YtDlpPath,
                 p => log.Report($"yt-dlp 下载中 {p}%"), log, ct);
+            MarkExecutable(YtDlpPath);
             log.Report("yt-dlp 就绪");
         }
 
@@ -80,15 +99,24 @@ public sealed class ToolBootstrapper
 
             if (!ok)
             {
+                if (FfmpegZipUrls.Length == 0)
+                    throw new InvalidOperationException(
+                        "ffmpeg 下载失败，请手动下载后放到 " + ToolsDir);
+
                 log.Report("改用完整压缩包（约 205 MB，较慢）...");
                 var zip = Path.Combine(ToolsDir, "ffmpeg.zip");
                 await DownloadFirstAsync(FfmpegZipUrls, zip,
                     p => log.Report($"ffmpeg 下载中 {p}%"), log, ct);
                 log.Report("正在解压 ffmpeg ...");
-                ExtractFromZip(zip, new[] { "ffmpeg.exe", "ffprobe.exe" });
+                ExtractFromZip(zip, new[]
+                {
+                    "ffmpeg" + PlatformInfo.ExeSuffix,
+                    "ffprobe" + PlatformInfo.ExeSuffix
+                });
                 TryDelete(zip);
             }
 
+            MarkExecutable(FfmpegPath);
             log.Report("ffmpeg 就绪");
         }
 
@@ -96,7 +124,35 @@ public sealed class ToolBootstrapper
         {
             // ffprobe 不是必需，失败也不影响合并
             await TryDownloadGzAsync(FfprobeGzUrl, FfprobePath, "ffprobe", log, ct);
+            MarkExecutable(FfprobePath);
         }
+    }
+
+    /// <summary>
+    /// macOS / Linux：下载的可执行文件默认没有执行权限，必须显式 chmod +x，
+    /// 否则 yt-dlp 调用会直接失败（Permission denied）。
+    /// </summary>
+    private static void MarkExecutable(string path)
+    {
+#if NET8_0_OR_GREATER
+        // 必须用 OperatingSystem.IsWindows() 让 CA1416 分析器识别（PlatformInfo.IsWindows 是自定义属性，分析器看不出平台约束）
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            // .NET 6+ 提供 UnixFileMode，跨平台设置执行位
+            File.SetUnixFileMode(path,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+        catch
+        {
+            // 设置失败不致命：用户可能手动 chmod，或文件系统不支持
+        }
+#else
+        // net48 只有 Windows：下载的 exe 不需要执行位
+        if (PlatformInfo.IsWindows) return;
+#endif
     }
 
     private async Task<bool> TryDownloadGzAsync(

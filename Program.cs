@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using VideoDownloader.Models;
+using VideoDownloader.Platform;
 using VideoDownloader.Services;
 using VideoDownloader.UI;
 
@@ -29,6 +30,10 @@ internal static class Program
         Application.ThreadException += (_, e) => HandleFatal(e.Exception, "UI 线程");
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             HandleFatal(e.ExceptionObject as Exception, "后台线程");
+
+        // 设置存储后端：Windows 用 kernel32 原生 INI（与历史版本行为完全一致）。
+        // macOS 版在各自入口注入纯托管实现，核心层通过 AppSettings.File 访问，不感知后端。
+        AppSettings.UseStore(new IniSettings(AppSettings.DefaultSettingsPath));
 
         Theme.Settings.Load();   // 启动即加载 ini 中的主题与用户设置
         L10n.Load();             // 加载多语言偏好
@@ -526,7 +531,9 @@ internal static class Program
                 if (string.IsNullOrWhiteSpace(result.ReleaseUrl))
                     failures.Add("未解析到发布页地址");
                 if (string.IsNullOrWhiteSpace(result.AssetUrl))
-                    failures.Add("未找到 zip 附件（Release 应包含 win-x64 的 zip）");
+                    failures.Add(PlatformInfo.IsWindows
+                        ? "未找到 zip 附件（Release 应包含 win-x64 的 zip）"
+                        : "未找到 zip 附件（Release 应包含 macos 的 zip）");
                 if (result.LatestVersion != AppVersion.Version)
                     failures.Add($"线上版本 {result.LatestVersion} 与本地 {AppVersion.Version} 不一致");
             }

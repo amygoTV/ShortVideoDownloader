@@ -8,6 +8,31 @@
 
 ---
 
+## v1.4.0 (2026-12-03)
+
+**主题：新增 macOS 版 + 核心逻辑跨平台共享**
+
+### 新增
+- 独立 macOS 工程 `mac/VideoDownloader.Mac.csproj`：Avalonia 11.3.6 + net8.0，青紫玻璃主题与侧栏布局对齐 Windows 定稿版，支持 `osx-arm64`（Apple Silicon）与 `osx-x64`（Intel）。
+- 共享核心库 `core/VideoDownloader.Core.csproj`（`net48;net8.0`）：通过链接编译复用 Models、下载/解析/历史/关注/更新等源码，两端单一真相源；平台专属能力通过 `ISettingsStore` / `IBrowserSession` / `ISingleInstance` 抽象注入。
+- macOS 七个平台页：登录卡保留品牌图标、名称、域名、登录状态、统计与登录/刷新/退出；登录走系统浏览器 Cookie（Safari / Chrome / Firefox）并支持浏览器选择，新增「导入 cookies.txt」备选路径。
+- macOS 首页、任务中心、关注与追更、设置页与全局日志栏全部落地；日志栏位于内容区底部，不横跨侧栏。
+- 追更弹层 macOS 端对等：任务数量 5/10/20/50/100/全部、画质选择、历史排重、新增作品自动进首页队列；全局日志显示跳过与新增数量。
+- 命令行自检：`--version` / `--selftest` / `--gui-selftest` / `--prepare-tools`；`--gui-selftest` 用 Avalonia.Headless 真正实例化主窗口与 11 个页面，捕捉「能编译但一打开就崩」。
+- GitHub Actions：macos-14 runner 真机构建双架构、跑自检、打包 `.app` 与 zip 并发布 Release。
+
+### 修复
+- 抖音图标资源实际是 TikTok logo：替换为真正的抖音 SVG 并重新栅格化 PNG，同时修正 Windows `PlatformIcons.Get("douyin")` 错误别名到 `tiktok`。
+- 下载相对路径 `BuildRelativePath` 硬编码 Windows `\`，macOS 上会产出含反斜杠的错误文件名；改为按平台使用 `Path.DirectorySeparatorChar`。
+- 平台页统计卡片曾把同一个 TextBlock 同时挂到 StackPanel 和 Grid，打开平台页必崩；无头 GUI 自检已复现并修复。
+- Cookie 导出按平台域名过滤，`#HttpOnly_` 前缀在读写两端均完整保留。
+- `UpdateChecker` 资产匹配原来同时接受 `win`/`x64` 关键字，会让 Windows 版误匹配 macOS 包；改为按 `-win-` / `-macos-` 精确匹配。
+
+### 影响范围
+- 新增：`core/`、`mac/`、`.github/workflows/`。
+- 修改：`Services/*`、`Compat/NetCompat.cs`、`UI/PlatformIcons.cs`、`Resources/Platforms/douyin.*`、`VideoDownloader.csproj`、`README.md`、版本与更新日志。
+- Windows 版功能零删减，九项命令行自检保持全绿；版本号统一递增到 v1.4.0。
+
 ## v1.3.4 (2026-12-03)
 
 **主题：任务栏图标稳定显示**

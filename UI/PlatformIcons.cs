@@ -24,7 +24,10 @@ namespace VideoDownloader.UI
                 {
                     // 别名：导航用的短 key 与资源文件名对齐
                     if (key == "bili") return Get("bilibili", size);
-                    if (key == "douyin") return Get("tiktok", size);
+                    // 注意：不要再加 "douyin" → "tiktok" 的别名。
+                    // 抖音有独立图标（Resources/Platforms/douyin.png，青红错位音符），
+                    // 别名会让抖音显示成 TikTok 图标（两个平台图标一模一样）。
+                    // 资源缺失时返回 null，调用方退回首字母色块。
                     return null;
                 }
 

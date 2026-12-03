@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using Newtonsoft.Json;
 using VideoDownloader.Models;
+using VideoDownloader.Platform;
 
 namespace VideoDownloader.Services;
 
@@ -25,9 +26,7 @@ public sealed class HistoryStore
 
     public HistoryStore()
     {
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ShortVideoDownloader");
+        var dir = PlatformInfo.AppDataDir;
         Directory.CreateDirectory(dir);
         _path = Path.Combine(dir, "history.json");
         Load();

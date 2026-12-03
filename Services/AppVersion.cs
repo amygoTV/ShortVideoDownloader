@@ -16,14 +16,14 @@ namespace VideoDownloader.Services
     public static class AppVersion
     {
         /// <summary>当前语义化版本。发布时递增：修复=补丁号，功能=次版本号，架构=主版本号。</summary>
-        public const string Version = "1.3.4";
+        public const string Version = "1.4.0";
 
         /// <summary>本版发布日期（yyyy-MM-dd）。</summary>
         public const string Released = "2026-12-03";
 
         /// <summary>本版一句话摘要，用于 --version 与关于界面。</summary>
         public const string Summary =
-            "修复任务栏图标偶发丢失：改用嵌入多尺寸 ico 资源，青紫渐变下载箭头；任务栏/标题栏/exe 图标稳定显示。";
+            "新增 macOS 版（Avalonia 11 / net8.0，Apple Silicon 与 Intel 双架构）：核心业务与 Windows 版链接编译共享同一份源码，UI 独立重写；浏览器 Cookie 导入、追更配置与无头自检同步补齐。";
 
         public static string Display => "v" + Version;
 
@@ -69,6 +69,14 @@ namespace VideoDownloader.Services
         /// <summary>找不到日志文件时的兜底内容，保证"更新日志"入口永远有东西可看。</summary>
         public const string FallbackChangelog =
             "# 更新日志\n\n" +
+            "## v1.4.0 (2026-12-03)\n" +
+            "- 新增 macOS 版：独立工程 `mac/`，Avalonia 11 + net8.0，支持 osx-arm64（Apple Silicon）与 osx-x64（Intel），青紫玻璃主题与 Windows 版对齐。\n" +
+            "- 核心业务逻辑抽到 `core/VideoDownloader.Core.csproj`，Windows（net48）与 macOS（net8.0）链接编译同一份源码，不再复制粘贴。\n" +
+            "- macOS 登录改为系统浏览器 Cookie（Safari / Chrome / Firefox）+ 导入 cookies.txt 双路径；平台页补齐浏览器选择。\n" +
+            "- 追更弹层与增量入队在 macOS 端完整对等：任务数量 5/10/20/50/100/全部、画质选择、历史排重、新增作品自动进首页队列。\n" +
+            "- 新增 `--selftest` / `--gui-selftest` / `--prepare-tools` 命令行自检，GitHub Actions macOS runner 真机构建与验证。\n" +
+            "- 修复：抖音图标资源误用 TikTok logo；Windows 平台图标别名 `douyin → tiktok` 一并纠正。\n" +
+            "- 修复：下载相对路径硬编码 Windows 反斜杠，macOS 上产出错误文件名。\n\n" +
             "## v1.3.4 (2026-12-03)\n" +
             "- 修复任务栏图标偶发消失：图标改为嵌入的多尺寸 app.ico（16~256px 青紫渐变下载箭头），运行时从资源流加载，不再依赖 `Icon.FromHandle(GetHicon())` 的临时句柄。\n" +
             "- 任务栏、窗口标题栏、Alt+Tab 与资源管理器 exe 图标统一为同一套多尺寸图标，DPI 缩放下不再空白。\n\n" +

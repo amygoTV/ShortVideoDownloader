@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using VideoDownloader.Models;
+using VideoDownloader.Platform;
 
 namespace VideoDownloader.Services
 {
@@ -13,9 +14,7 @@ namespace VideoDownloader.Services
     /// </summary>
     public sealed class FollowingStore
     {
-        private static readonly string DefaultDataPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ShortVideoDownloader", "following.json");
+        private static readonly string DefaultDataPath = Path.Combine(PlatformInfo.AppDataDir, "following.json");
 
         private readonly string _dataPath;
         private readonly object _gate = new object();

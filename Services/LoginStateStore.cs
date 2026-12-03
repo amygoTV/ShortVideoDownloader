@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using VideoDownloader.Platform;
 
 namespace VideoDownloader.Services
 {
@@ -28,9 +29,7 @@ namespace VideoDownloader.Services
                 { "telegram", new string[0] },
             };
 
-        public static string CookiesDir => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ShortVideoDownloader", "cookies");
+        public static string CookiesDir => Path.Combine(PlatformInfo.AppDataDir, "cookies");
 
         public static string CookiePath(string platformKey)
             => Path.Combine(CookiesDir, platformKey + "-cookies.txt");

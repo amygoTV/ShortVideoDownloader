@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
+using VideoDownloader.Platform;
 
 namespace VideoDownloader.Services
 {
@@ -127,17 +128,20 @@ namespace VideoDownloader.Services
                             ReleaseNotes = obj["body"]?.ToString() ?? ""
                         };
 
-                        // 找出 win-x64 的 zip 附件，方便用户直接下载
+                        // 找出当前平台的 zip 附件，方便用户直接下载。
+                        // 必须按平台精确匹配：附件名形如 ShortVideoDownloader-v1.3.4-win-x64.zip，
+                        // 若只判 "x64"，macOS 的 ...-macos-x64.zip 会被 Windows 版误匹配，
+                        // 导致用户下载到装不上的包。
                         var assets = obj["assets"] as JArray;
                         if (assets != null)
                         {
+                            var platformTag = PlatformInfo.IsWindows ? "win" : "macos";
                             foreach (var a in assets)
                             {
                                 var name = a["name"]?.ToString() ?? "";
                                 var dl = a["browser_download_url"]?.ToString() ?? "";
                                 if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
-                                    (name.IndexOf("win", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                     name.IndexOf("x64", StringComparison.OrdinalIgnoreCase) >= 0))
+                                    name.IndexOf("-" + platformTag + "-", StringComparison.OrdinalIgnoreCase) >= 0)
                                 {
                                     result.AssetUrl = dl;
                                     result.AssetName = name;
@@ -201,7 +205,7 @@ namespace VideoDownloader.Services
         }
 
         /// <summary>比较语义化版本（只比较数字段，忽略 v 前缀与预发布后缀）。</summary>
-        internal static bool IsNewer(string latest, string current)
+        public static bool IsNewer(string latest, string current)
         {
             // 容错：线上 tag 通常带 "v" 前缀（v1.2.2），这里统一剥离，
             // 否则 IsNewer("v2.0","1.2.1") 会因为首段解析成 0 而误判为「无更新」。

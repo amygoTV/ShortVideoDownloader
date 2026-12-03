@@ -1,0 +1,58 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    macOS 版：基于 Avalonia 11（跨平台 UI），核心逻辑复用 core/VideoDownloader.Core。
+    与 Windows 版共享同一份业务源码（链接编译），互不复制。
+
+    目标框架 net8.0（Avalonia 要求 net6+）。
+    在 Windows 上可交叉编译出 Mach-O 可执行文件；正式产物由 GitHub Actions
+    的 macos runner 实机构建与验证。
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ShortVideoDownloader</AssemblyName>
+    <RootNamespace>VideoDownloader.Mac</RootNamespace>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>1.4.0</Version>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <FileVersion>1.4.0.0</FileVersion>
+    <Product>短视频下载器</Product>
+    <Company>ShortVideoDownloader</Company>
+    <NoWarn>8632;CS8632</NoWarn>
+
+    <!-- macOS 打包：.app 结构由 Info.plist 描述 -->
+    <RuntimeIdentifiers>osx-arm64;osx-x64</RuntimeIdentifiers>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>false</PublishSingleFile>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.6" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.6" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.6" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.6" />
+    <PackageReference Include="Avalonia.Headless" Version="11.3.6" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\core\VideoDownloader.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    平台图标与打包资源。
+    注意：Mac\**\*.cs 由 SDK 默认 glob 包含，此处不要再显式 <Compile Include>，否则 NETSDK1022 重复项。
+  -->
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\Platforms\**" />
+    <None Include="Assets\AppIcon.icns" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Info.plist" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,228 @@
+name: Release (Windows + macOS)
+
+# 版本号只从 Services/AppVersion.cs 读取，禁止在 workflow 里硬编码。
+# 触发方式：
+#   1) 推送 v* tag -> 自动构建双平台并发布该 tag；
+#   2) Actions 手动运行 -> 用 AppVersion.cs 里的版本创建 Release。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    name: Read version from source
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract AppVersion.Version
+        id: read
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER=$(grep -oP 'public const string Version = "\K[^"]+' Services/AppVersion.cs)
+          if [ -z "$VER" ]; then echo "::error::AppVersion.Version not found"; exit 1; fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "AppVersion.Version=$VER"
+
+      - name: Verify tag matches source version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME#v}"
+          VER="${{ steps.read.outputs.version }}"
+          if [ "$TAG" != "$VER" ]; then
+            echo "::error::Tag v$TAG does not match AppVersion.Version $VER"
+            exit 1
+          fi
+
+  build-windows:
+    name: Build Windows x64
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore and build
+        shell: pwsh
+        run: |
+          dotnet restore VideoDownloader.csproj
+          dotnet build VideoDownloader.csproj -c Release --no-restore --nologo
+
+      - name: Verify exe FileVersion
+        shell: pwsh
+        run: |
+          $version = "${{ needs.version.outputs.version }}"
+          $exe = "bin/Release/net48/VideoDownloader.exe"
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          $fileVersion = (Get-Item $exe).VersionInfo.FileVersion
+          Write-Host "exe FileVersion=$fileVersion expected=$version"
+          if (-not $fileVersion.StartsWith($version)) {
+            throw "FileVersion mismatch: $fileVersion"
+          }
+
+      - name: Windows selftests
+        shell: pwsh
+        run: |
+          $exe = "bin/Release/net48/VideoDownloader.exe"
+          $tests = @(
+            "--version",
+            "--lang-selftest",
+            "--lang-pages-selftest",
+            "--mdi-selftest",
+            "--cookie-selftest",
+            "--following-test"
+          )
+          # --update-selftest 要求线上版本 == 本地版本，必须等 Release 发布后再跑。
+          foreach ($t in $tests) {
+            Write-Host "=== $t ==="
+            & $exe $t
+            if ($LASTEXITCODE -ne 0) { throw "Selftest failed: $t (exit $LASTEXITCODE)" }
+          }
+
+      - name: Package Windows zip
+        shell: pwsh
+        run: |
+          $version = "${{ needs.version.outputs.version }}"
+          $zip = "ShortVideoDownloader-v$version-win-x64.zip"
+          Compress-Archive -Path "bin/Release/net48/*" -DestinationPath $zip -Force
+          Get-Item $zip | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-x64
+          path: ShortVideoDownloader-v*-win-x64.zip
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS ${{ matrix.rid }}
+    needs: version
+    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [osx-arm64, osx-x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Publish ${{ matrix.rid }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet publish mac/VideoDownloader.Mac.csproj -c Release \
+            -r "${{ matrix.rid }}" --self-contained true \
+            -p:PublishSingleFile=false -o "dist/${{ matrix.rid }}"
+
+      - name: macOS smoke selftests
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="dist/${{ matrix.rid }}/ShortVideoDownloader"
+          chmod +x "$APP"
+          echo "=== --version ==="
+          "$APP" --version
+          echo "=== --selftest ==="
+          "$APP" --selftest
+          echo "=== --gui-selftest ==="
+          "$APP" --gui-selftest
+          echo "=== --prepare-tools ==="
+          "$APP" --prepare-tools
+
+      - name: Package .app and zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.version.outputs.version }}"
+          RID="${{ matrix.rid }}"
+          ARCH="${RID#osx-}"
+          PUB="dist/$RID"
+          APPROOT="dist/ShortVideoDownloader.app"
+
+          mkdir -p "$APPROOT/Contents/MacOS" "$APPROOT/Contents/Resources"
+          cp -R "$PUB/." "$APPROOT/Contents/MacOS/"
+          cp mac/Info.plist "$APPROOT/Contents/Info.plist"
+          cp mac/Assets/AppIcon.icns "$APPROOT/Contents/Resources/AppIcon.icns"
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APPROOT/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$APPROOT/Contents/Info.plist"
+
+          chmod +x "$APPROOT/Contents/MacOS/ShortVideoDownloader"
+          # ad-hoc 签名：避免未签名二进制在部分 macOS 上被直接拦截。
+          codesign --force --deep --sign - "$APPROOT"
+
+          cd dist
+          ZIP="../ShortVideoDownloader-v${VERSION}-macos-${ARCH}.zip"
+          rm -f "$ZIP"
+          zip -qry "$ZIP" ShortVideoDownloader.app
+          ls -lh "$ZIP"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.rid }}
+          path: ShortVideoDownloader-v*-macos-*.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [version, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: List artifacts
+        run: find artifacts -type f -name '*.zip' -printf '%p %s bytes\n'
+
+      - name: Create/Update Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          name: v${{ needs.version.outputs.version }}
+          files: artifacts/**/*.zip
+          generate_release_notes: true
+
+  verify-release:
+    name: Verify published version
+    needs: [version, release]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: win-x64
+          path: win-artifact
+
+      - name: Extract and verify updater
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem "win-artifact/*.zip" | Select-Object -First 1
+          if (-not $zip) { throw "No Windows zip artifact found" }
+          Expand-Archive -Path $zip.FullName -DestinationPath "win" -Force
+          $exe = "win/VideoDownloader.exe"
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+
+          $ok = $false
+          for ($i = 1; $i -le 3; $i++) {
+            Write-Host "=== update-selftest attempt $i ==="
+            & $exe --update-selftest
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            Start-Sleep -Seconds 10
+          }
+          if (-not $ok) { throw "update-selftest failed after Release" }

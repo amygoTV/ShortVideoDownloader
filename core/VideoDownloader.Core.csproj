@@ -1,0 +1,76 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    共享核心库：Windows 版（net48）与 macOS 版（net8.0）共用的业务逻辑。
+
+    设计要点：
+    1. 通过 <Compile Include> 链接同一份源文件，不复制代码 —— 单一真相源。
+       修一处 bug，两端同时生效，不会出现「Windows 修了 macOS 没修」。
+    2. 双目标 net48;net8.0：Windows 版继续跑 .NET Framework 4.8（x64 必需），
+       macOS 版跑 net8.0（Avalonia 要求 net6+）。
+    3. 平台专属能力（浏览器会话 / 设置存储 / 单例 / 图形）通过接口抽象，
+       由各平台工程注入实现，核心层不含任何 Windows 专属 API。
+  -->
+
+  <PropertyGroup>
+    <TargetFrameworks>net48;net8.0</TargetFrameworks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>VideoDownloader</RootNamespace>
+    <AssemblyName>VideoDownloader.Core</AssemblyName>
+    <Version>1.4.0</Version>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <FileVersion>1.4.0.0</FileVersion>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <NoWarn>8632;CS8632</NoWarn>
+    <!-- 核心库不产出可执行文件 -->
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+  </ItemGroup>
+
+  <!--
+    链接编译：核心业务逻辑（单一真相源，不复制代码）
+    注意 net48 目标额外需要 Compat 层补齐 net48 缺失的现代 API。
+  -->
+  <ItemGroup>
+    <!-- 数据模型 -->
+    <Compile Include="..\Models\*.cs" LinkBase="Models" />
+
+    <!-- 平台无关的业务服务 -->
+    <Compile Include="..\Services\DouyinAwemeParser.cs" LinkBase="Services" />
+    <Compile Include="..\Services\DouyinFollowingParser.cs" LinkBase="Services" />
+    <Compile Include="..\Services\DouyinDownloader.cs" LinkBase="Services" />
+    <Compile Include="..\Services\DownloadManager.cs" LinkBase="Services" />
+    <Compile Include="..\Services\FollowingStore.cs" LinkBase="Services" />
+    <Compile Include="..\Services\HistoryStore.cs" LinkBase="Services" />
+    <Compile Include="..\Services\LoginStateStore.cs" LinkBase="Services" />
+    <Compile Include="..\Services\YtDlpService.cs" LinkBase="Services" />
+    <Compile Include="..\Services\ToolBootstrapper.cs" LinkBase="Services" />
+    <Compile Include="..\Services\UpdateChecker.cs" LinkBase="Services" />
+    <Compile Include="..\Services\CrashLog.cs" LinkBase="Services" />
+    <Compile Include="..\Services\AppVersion.cs" LinkBase="Services" />
+
+    <!-- 多语言：纯 C#，与 UI 框架无关 -->
+    <Compile Include="..\UI\Localization.cs" LinkBase="UI" />
+
+    <!--
+      兼容层：net48 需要它补齐 Math.Clamp / HttpClientHandler.ConnectTimeout /
+      Stream.ReadAsync(CT) 等现代 API；net8.0 自带这些 API。
+      同一份文件用 #if NETFRAMEWORK 做条件编译，两端都能编译且行为一致。
+    -->
+    <Compile Include="..\Compat\NetCompat.cs" LinkBase="Compat" />
+  </ItemGroup>
+
+  <!-- 平台抽象契约（由各平台工程实现）；Platform\*.cs 已被 SDK 默认 glob 包含 -->
+
+</Project>

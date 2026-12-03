@@ -1,8 +1,11 @@
 # 短视频下载器
 
-Windows 桌面下载工具，界面采用深色赛博朋克霓虹风格（含侧边导航多页面布局）。支持抖音、B 站、YouTube、X、TikTok、Telegram 等平台（以及 yt-dlp 覆盖的其他站点）。可以下载单条视频、批量链接，或直接读取作者主页并按条件筛选。
+Windows 与 macOS 桌面下载工具，界面采用深色赛博朋克霓虹风格（含侧边导航多页面布局）。支持抖音、B 站、YouTube、X、TikTok、Telegram 等平台（以及 yt-dlp 覆盖的其他站点）。可以下载单条视频、批量链接，或直接读取作者主页并按条件筛选。
 
-**技术栈：C# / .NET Framework 4.8 / WinForm（Windows Forms）**，x64。界面采用 **深色赛博朋克霓虹主题**（紫黑背景 + 青/紫/品红/琥珀霓虹 + 辉光）+ 侧边导航多页面布局 + 自绘矢量图标（GDI+ 绘制，零外部图片依赖）。
+- **Windows**：C# / .NET Framework 4.8 / WinForms，x64；界面为自绘霓虹主题与矢量图标。
+- **macOS**：C# / .NET 8 / Avalonia 11，Apple Silicon (`osx-arm64`) 与 Intel (`osx-x64`) 双架构；视觉与 Windows 版对齐。
+
+两端通过 `core/VideoDownloader.Core.csproj` **链接编译同一份业务源码**（下载、解析、历史、关注、更新检查），UI 层各自实现：Windows 用 WinForms + WebView2，macOS 用 Avalonia + 系统浏览器 Cookie。
 
 核心下载由 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 完成，界面、队列、筛选、历史记录与调用逻辑均为本项目原创实现。平台页中 YouTube/X/Telegram 等第三方能力依赖 yt-dlp 插件，本工具提供完整入口与引导。
 
@@ -46,11 +49,27 @@ D:\Videos\某某\20240501_示例_7123456789.mp4
 - Microsoft Edge WebView2 Runtime（Win10/11 通常自带，用于解析抖音）
 - 首次运行需要联网下载约 60 MB 工具（yt-dlp 约 24 MB + ffmpeg 约 30 MB）
 
+### macOS
+
+- macOS 12 或更高版本，Apple Silicon (`arm64`) 或 Intel (`x64`)
+- 发布包为自包含 `.app`，无需另行安装 .NET 运行时
+- 平台登录：先在 Safari / Chrome / Firefox 登录目标站点，再在平台页选择对应浏览器读取 Cookie；也可直接导入 Netscape 格式 `cookies.txt`
+- 用户数据目录：`~/Library/Application Support/ShortVideoDownloader`
+
 ## 构建与运行
 
 ```powershell
 dotnet build "VideoDownloader.csproj"
 .\bin\Debug\net48\VideoDownloader.exe
+```
+
+macOS（在 macOS 上构建，或在 Windows 上交叉编译后放到 macOS 运行）：
+
+```bash
+dotnet publish mac/VideoDownloader.Mac.csproj -c Release -r osx-arm64 --self-contained true -o dist/osx-arm64
+dotnet publish mac/VideoDownloader.Mac.csproj -c Release -r osx-x64   --self-contained true -o dist/osx-x64
+dist/osx-arm64/ShortVideoDownloader --selftest
+dist/osx-arm64/ShortVideoDownloader --gui-selftest
 ```
 
 预置工具（不打开界面，适合部署前准备）：

@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using VideoDownloader.Compat;
 using VideoDownloader.Models;
+using VideoDownloader.Platform;
 
 namespace VideoDownloader.Services;
 
@@ -26,6 +27,25 @@ public readonly struct DownloadProgress
         Speed = speed ?? "";
         Eta = eta ?? "";
     }
+}
+
+/// <summary>浏览器 Cookie 导出结果。</summary>
+public sealed class CookieExportResult
+{
+    /// <summary>是否成功导出（文件已生成且含有效数据行）。</summary>
+    public bool Success { get; set; }
+
+    /// <summary>导出的 cookies.txt 路径（失败时为空）。</summary>
+    public string Path { get; set; }
+
+    /// <summary>保留下来的 Cookie 条数。</summary>
+    public int Count { get; set; }
+
+    /// <summary>失败原因（成功时为空）。</summary>
+    public string Message { get; set; }
+
+    public override string ToString()
+        => Success ? ("成功：" + Count + " 条 · " + Path) : ("失败：" + Message);
 }
 
 public sealed class YtDlpService
@@ -243,7 +263,10 @@ public sealed class YtDlpService
         var t = SanitizeFileName(string.IsNullOrWhiteSpace(title) ? videoId : title, 60);
         var id = SanitizeFileName(videoId, 40);
         var date = published?.ToString("yyyyMMdd") ?? "00000000";
-        return $"{a}\\{date}_{t}_{id}.%(ext)s";
+        // 目录分隔符必须按平台给：Windows 是 "\"，macOS/Linux 是 "/"。
+        // 写死 "\" 会在 macOS 上把整段当成文件名（反斜杠不是路径分隔符）。
+        var sep = PlatformInfo.IsWindows ? "\\" : "/";
+        return $"{a}{sep}{date}_{t}_{id}.%(ext)s";
     }
 
     /// <summary>清理 Windows 文件名中的非法字符，并处理 yt-dlp 模板符号 %。</summary>
@@ -355,6 +378,119 @@ public sealed class YtDlpService
         }
 
         args.AddRange(new[] { "--cookies-from-browser", cookieSource });
+    }
+
+    /// <summary>
+    /// 从系统浏览器导出 Cookie 为 Netscape cookies.txt。
+    ///
+    /// macOS 没有 WebView2，这是登录的主路径；Windows 版也可作为 WebView2 失败时的降级路径。
+    ///
+    /// 关键实现要点（全部来自 yt-dlp 2026.11.23 实测，勿凭猜测改动）：
+    ///   1. 必须同时给 --cookies-from-browser 与 --cookies，前者提供来源、后者指定落地文件；
+    ///      只有 --cookies-from-browser 时 yt-dlp 不会写任何文件。
+    ///   2. 必须附一个 URL，否则 yt-dlp 以 "must provide at least one URL" 退出。
+    ///      URL 用平台首页即可，提取器失败（Unsupported URL）不影响 Cookie 落盘。
+    ///   3. 浏览器 Cookie 读取失败（DPAPI / 数据库被锁 / 未安装）时 yt-dlp 直接报错，
+    ///      此时**不会创建**输出文件 → 只能靠"文件是否存在"判断成败。
+    ///   4. 导出的是浏览器**全量** Cookie，必须按平台域名过滤后再落地。
+    /// </summary>
+    public async Task<CookieExportResult> ExportBrowserCookiesAsync(
+        string cookiesDir,
+        string platformKey,
+        CancellationToken ct,
+        string browser = null)
+    {
+        var result = new CookieExportResult();
+        if (string.IsNullOrWhiteSpace(cookiesDir) || string.IsNullOrWhiteSpace(platformKey))
+        {
+            result.Message = "参数无效";
+            return result;
+        }
+
+        var browserKey = string.IsNullOrWhiteSpace(browser)
+            ? CookieBrowsers.Default
+            : browser.Trim().ToLowerInvariant();
+
+        try
+        {
+            Directory.CreateDirectory(cookiesDir);
+        }
+        catch (Exception ex)
+        {
+            result.Message = "无法创建 Cookie 目录：" + ex.Message;
+            return result;
+        }
+
+        var outPath = Path.Combine(cookiesDir, platformKey + "-cookies.txt");
+        var rawPath = Path.Combine(cookiesDir, platformKey + "-cookies.raw.txt");
+
+        try { if (File.Exists(rawPath)) File.Delete(rawPath); } catch { /* ignore */ }
+
+        var args = new List<string>
+        {
+            "--cookies-from-browser", browserKey,
+            "--cookies", rawPath,
+            "--skip-download",
+            "--no-playlist",
+            "--no-warnings",
+            "--socket-timeout", "30"
+        };
+        args.Add(CookieBrowsers.HomeUrl(platformKey));
+
+        string diagnostic = "";
+        try
+        {
+            await RunCaptureAsync(args, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (InvalidOperationException ex)
+        {
+            // 浏览器 Cookie 读取失败时 yt-dlp 直接报错；但只要 raw 文件已写出，
+            // 下面的"文件存在 + 域名过滤"仍然能判定成功，所以这里不直接返回失败。
+            diagnostic = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            diagnostic = ex.Message;
+        }
+
+        if (!File.Exists(rawPath))
+        {
+            result.Message = string.IsNullOrWhiteSpace(diagnostic)
+                ? "未能从 " + CookieBrowsers.DisplayName(browserKey) + " 读取 Cookie"
+                : SimplifyError(diagnostic);
+            return result;
+        }
+
+        int kept;
+        try
+        {
+            kept = CookieJar.FilterByDomains(rawPath, outPath, CookieJar.DomainsFor(platformKey));
+        }
+        catch (Exception ex)
+        {
+            result.Message = "Cookie 文件写入失败：" + ex.Message;
+            return result;
+        }
+        finally
+        {
+            try { if (File.Exists(rawPath)) File.Delete(rawPath); } catch { /* ignore */ }
+        }
+
+        if (kept <= 0)
+        {
+            try { if (File.Exists(outPath)) File.Delete(outPath); } catch { /* ignore */ }
+            result.Message = "在 " + CookieBrowsers.DisplayName(browserKey) + " 里没有找到本平台的登录 Cookie";
+            return result;
+        }
+
+        result.Success = true;
+        result.Path = outPath;
+        result.Count = kept;
+        return result;
     }
 
     private async Task<string> RunCaptureAsync(List<string> args, CancellationToken ct)

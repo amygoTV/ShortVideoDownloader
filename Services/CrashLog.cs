@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
+using VideoDownloader.Platform;
 
 namespace VideoDownloader.Services
 {
@@ -17,9 +18,7 @@ namespace VideoDownloader.Services
         private static readonly object Gate = new object();
 
         public static string Directory
-            => Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ShortVideoDownloader");
+            => PlatformInfo.AppDataDir;
 
         public static string FilePath => Path.Combine(Directory, "crash.log");
 
