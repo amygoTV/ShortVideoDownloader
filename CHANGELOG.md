@@ -8,6 +8,24 @@
 
 ---
 
+## v1.4.1 (2026-12-23)
+
+**主题：修复抖音关注列表同步 + 旧版自动更新误下 macOS 包**
+
+### 修复
+- **关注列表同步（抖音 2026 新版主页改版）**：个人主页已移除 `showTab=follow` 标签页，导致 `UiFollowingSyncForm` 打开 `/user/self?showTab=follow` 后关注接口 0 次请求、只能靠 DOM 兜底抓到零星 1 位博主。
+  - 入口改为打开 `https://www.douyin.com/user/self`，注入脚本点击主页头部 `[data-e2e="user-info-follow"]`（「关注 N」统计块）弹出关注列表；
+  - 加入就绪判定（必须等关注数渲染出来，避免骨架屏阶段误点导致永久错过入口）；旧版仅保留 `role=tab` 的「关注」，不再误点顶部导航的「关注」频道；
+  - 滚动分页与 DOM 兜底增强（兼容无文字头像链接），空闲判定放宽到 12 轮；解析器补 `avatar_168x168` / `avatar_300x300` 字段。
+  - **防误覆盖**：未捕获到关注列表接口响应时，后台同步与「完成，保存」均阻止保存残缺结果，避免把已有博主误标为「已取关」。
+- **Windows 旧版自动更新误下载 macOS 包**：v1.3.4 的 `UpdateChecker` 用 `"win" || "x64"` 匹配资产，而 v1.4.0 Release 中 `macos-x64.zip` 排在 `win-x64.zip` 之前，导致旧版用户点「下载更新」拿到装不上的 macOS 包、无法升到已修复精确匹配的 v1.4.0（死锁）。现调整 Release 资产上传顺序，让 `win-x64.zip` 排第一，打破死锁。
+- **交叉发布产物污染 Windows 编译**：`dist/osx-arm64/*.dll` 被 SDK 默认 glob 收进 `None` 项，成为 `ResolveAssemblyReference` 的候选程序集，使 net48 编译误引用 .NET 8 的 `System.Drawing.dll` 报 CS1069 / CS7069。已在 `VideoDownloader.csproj` 排除 `dist\**`。
+
+### 验证
+- 用真实抖音关注接口响应（270 KB）实测 `DouyinFollowingParser.Parse`：20/20 条昵称与头像完整。
+- 用 Chrome CDP 加载真实登录 Cookie 端到端验证新注入脚本：自动点击「关注 N」→ 捕获 `following/list` 200 响应 → 滚动分页持续加载，全部跑通。
+- Windows 编译 0 警告 0 错误；macOS 版同步递增版本。
+
 ## v1.4.0 (2026-12-03)
 
 **主题：新增 macOS 版 + 核心逻辑跨平台共享**

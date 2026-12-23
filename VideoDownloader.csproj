@@ -10,9 +10,9 @@
     <AssemblyName>VideoDownloader</AssemblyName>
     <RootNamespace>VideoDownloader</RootNamespace>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>1.4.0</Version>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
-    <FileVersion>1.4.0.0</FileVersion>
+    <Version>1.4.1</Version>
+    <AssemblyVersion>1.4.1.0</AssemblyVersion>
+    <FileVersion>1.4.1.0</FileVersion>
     <Product>短视频下载器</Product>
     <Company>ShortVideoDownloader</Company>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
@@ -69,6 +69,15 @@
     <!-- macOS 版工程（独立目标框架 net8.0 + Avalonia），不参与 Windows 版编译 -->
     <Compile Remove="mac\**\*.cs" />
     <None Remove="mac\**" />
+
+    <!--
+      交叉发布的产物目录 dist/ 内含 .NET 8 的 System.*.dll。
+      SDK 默认 glob 会把它们收进 None 项，成为 ResolveAssemblyReference 的 CandidateAssemblyFiles，
+      导致 net48 编译时优先引用 dist/osx-arm64/System.Drawing.dll 而报 CS1069 / CS7069。
+      必须从 None 中排除，保证 Windows 版始终使用 .NET Framework 4.8 引用程序集。
+    -->
+    <None Remove="dist\**" />
+    <Compile Remove="dist\**\*.cs" />
 
     <!-- IsExternalInit 是 Windows 应用自己需要的标记类型（UI 代码用了 init 访问器） -->
     <Compile Include="Compat\IsExternalInit.cs" />

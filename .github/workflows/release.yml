@@ -197,7 +197,14 @@ jobs:
         with:
           tag_name: v${{ needs.version.outputs.version }}
           name: v${{ needs.version.outputs.version }}
-          files: artifacts/**/*.zip
+          # 顺序很重要：v1.3.4 及更早版本的 UpdateChecker 用 "win" || "x64" 匹配资产，
+          # 若 macos-x64.zip 排在前面，旧版 Windows 用户点「下载更新」会拿到 macOS 包、
+          # 永远升不到已修复精确匹配的 v1.4.0+（死锁）。
+          # 因此必须让 win-x64.zip 排第一，保证旧版也能自动升级到修复版。
+          files: |
+            artifacts/win-x64/*.zip
+            artifacts/macos-osx-arm64/*.zip
+            artifacts/macos-osx-x64/*.zip
           generate_release_notes: true
 
   verify-release:

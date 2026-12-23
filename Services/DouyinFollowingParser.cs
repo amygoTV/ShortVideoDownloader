@@ -215,7 +215,8 @@ namespace VideoDownloader.Services
         private static string ReadAvatar(JObject node)
         {
             if (node == null) return null;
-            foreach (var key in new[] { "avatar_thumb", "avatar_medium", "avatar_larger", "avatar", "avatar_url" })
+            foreach (var key in new[] { "avatar_thumb", "avatar_medium", "avatar_larger",
+                                        "avatar_168x168", "avatar_300x300", "avatar", "avatar_url" })
             {
                 var token = Get(node, key);
                 if (token == null) continue;

@@ -18,9 +18,9 @@
     <AssemblyName>ShortVideoDownloader</AssemblyName>
     <RootNamespace>VideoDownloader.Mac</RootNamespace>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>1.4.0</Version>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
-    <FileVersion>1.4.0.0</FileVersion>
+    <Version>1.4.1</Version>
+    <AssemblyVersion>1.4.1.0</AssemblyVersion>
+    <FileVersion>1.4.1.0</FileVersion>
     <Product>短视频下载器</Product>
     <Company>ShortVideoDownloader</Company>
     <NoWarn>8632;CS8632</NoWarn>

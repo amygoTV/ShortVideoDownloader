@@ -405,9 +405,12 @@ public sealed class UiFollowingManagerForm : Form
         sync.Completed += (_, _) =>
         {
             var items = sync.Items;
-            if (items.Count == 0)
+            if (sync.ApiResponses == 0 || items.Count == 0)
             {
-                var warning = "本次未抓到任何博主，已保留原有订阅（不会误标记取关）。" + sync.Diagnostics;
+                var reason = sync.ApiResponses == 0
+                    ? "未捕获关注列表接口响应（结果可能残缺）"
+                    : "本次未抓到任何博主";
+                var warning = reason + "，已保留原有订阅（不会误标记取关）。" + sync.Diagnostics;
                 main?.AppendBackgroundLog("[警告] " + warning);
                 _status.Text = warning;
             }

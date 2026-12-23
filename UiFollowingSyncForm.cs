@@ -30,7 +30,10 @@ namespace VideoDownloader;
 /// </summary>
 public sealed class UiFollowingSyncForm : Form
 {
-    private const string FollowUrl = "https://www.douyin.com/user/self?showTab=follow";
+    // 抖音 2026 新版个人主页已移除 showTab=follow 标签页；
+    // 真正的关注列表入口是主页头部「关注 N」统计块（data-e2e="user-info-follow"），
+    // 点击后弹出关注列表并请求 /aweme/v1/web/user/following/list/。
+    private const string FollowUrl = "https://www.douyin.com/user/self";
 
     // 注入到每个文档：捕获接口响应 + 自动点开关注标签 + DOM 兜底扫描博主链接
     private const string HookScript = @"
@@ -72,26 +75,41 @@ public sealed class UiFollowingSyncForm : Form
     return origSend.apply(this, arguments);
   };
 
-  // 自动点开「关注」标签，且只点一次。
-  // 旧版每 1.2 秒重复点击会把已选中的标签再点回去（切回作品），关注接口永远不发请求。
+  // 打开关注列表弹窗/标签，且只点一次。
+  // v1.4.1：抖音 2026 新版个人主页已移除 showTab=follow 标签页，
+  // 入口改为主页头部「关注 N」统计块（data-e2e=""user-info-follow""），点击后弹出列表并发 following/list 接口。
+  // 旧版只认 role=tab 的「关注」，绝不点顶部导航的「关注」频道链接（会跳到 /follow 空页）。
   window.__svdTabClicked = false;
-  window.__svdClickFollowTab = function () {
+  window.__svdOpenFollowList = function () {
     if (window.__svdTabClicked) { return true; }
     try {
-      var els = document.querySelectorAll('[role=tab],li,span,div,a,button');
-      for (var i = 0; i < els.length; i++) {
-        var t = (els[i].innerText || '').trim();
-        if (t !== '关注' && t !== '关注列表' && t.indexOf('关注 ') !== 0) { continue; }
-        var r = els[i].getBoundingClientRect();
+      var trigger = document.querySelector('[data-e2e=""user-info-follow""]');
+      if (trigger) {
+        var label = (trigger.innerText || '').trim().replace(/\s+/g, ' ');
+        var r0 = trigger.getBoundingClientRect();
+        // 骨架屏阶段该节点也存在，但只有「关注」没有数字；此时点击不会弹列表。
+        // 必须等关注数（如「关注 145」）渲染出来再点，否则会永久错过入口。
+        if (r0.width > 0 && r0.height > 0 && /\d/.test(label)) {
+          window.__svdTabClicked = true;
+          trigger.click();
+          send('diag', 'clicked-user-info-follow:' + label.slice(0, 40));
+          return true;
+        }
+      }
+      var tabs = document.querySelectorAll('[role=tab]');
+      for (var i = 0; i < tabs.length; i++) {
+        var t = (tabs[i].innerText || '').trim();
+        if (t !== '关注' && t !== '关注列表') { continue; }
+        var r = tabs[i].getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) { continue; }
-        var selected = els[i].getAttribute('aria-selected') === 'true' ||
-                       (els[i].className || '').indexOf('active') >= 0 ||
-                       (els[i].className || '').indexOf('selected') >= 0;
+        var selected = tabs[i].getAttribute('aria-selected') === 'true' ||
+                       (tabs[i].className || '').indexOf('active') >= 0 ||
+                       (tabs[i].className || '').indexOf('selected') >= 0;
         window.__svdTabClicked = true;
         if (selected) {
           send('diag', 'follow-tab-already-active');
         } else {
-          els[i].click();
+          tabs[i].click();
           send('diag', 'clicked-follow-tab-once:' + t);
         }
         return true;
@@ -99,6 +117,7 @@ public sealed class UiFollowingSyncForm : Form
     } catch (e) { }
     return false;
   };
+  window.__svdClickFollowTab = window.__svdOpenFollowList;
 
   // DOM 兜底：即使一个接口响应都没抓到，页面上的 /user/ 链接也能还原出博主
   window.__svdScanDom = function () {
@@ -109,8 +128,18 @@ public sealed class UiFollowingSyncForm : Form
         var m = (as[i].getAttribute('href') || '').match(/\/user\/([A-Za-z0-9_\-]{8,})/);
         if (!m || m[1] === 'self' || seen[m[1]]) { continue; }
         seen[m[1]] = true;
+        var name = (as[i].innerText || '').trim();
+        if (!name) {
+          var p = as[i].parentElement;
+          for (var k = 0; k < 3 && p && !name; k++) {
+            var lines = (p.innerText || '').split('\n').map(function (s) { return s.trim(); })
+                .filter(function (s) { return s && s.length < 40; });
+            if (lines.length) { name = lines[0]; }
+            p = p.parentElement;
+          }
+        }
         var img = as[i].querySelector('img');
-        out.push({ sec: m[1], name: (as[i].innerText || '').trim().slice(0, 40), avatar: img ? (img.src || '') : '' });
+        out.push({ sec: m[1], name: name.slice(0, 40), avatar: img ? (img.src || '') : '' });
       }
       if (out.length) { send('dom', JSON.stringify(out)); }
       return out.length;
@@ -119,6 +148,7 @@ public sealed class UiFollowingSyncForm : Form
 
   window.__svdScrollFollow = function () {
     try {
+      window.__svdOpenFollowList();
       var se = document.scrollingElement || document.documentElement;
       var h = Math.max(se ? se.scrollHeight : 0, document.body ? document.body.scrollHeight : 0);
       window.scrollTo(0, h); if (se) { se.scrollTop = h; }
@@ -195,6 +225,9 @@ public sealed class UiFollowingSyncForm : Form
     /// <summary>给管理器的诊断摘要。</summary>
     public string Diagnostics
         => $"接口响应 {_apiResponses} 次 / 页面消息 {_webMessages} 次 / DOM 兜底 {_domHits} 次 / 末次 status_code={_lastStatus} {_lastApiMessage}";
+
+    /// <summary>关注列表接口成功解析的响应次数；为 0 时只有 DOM 兜底，结果可能残缺，禁止覆盖已有列表。</summary>
+    public int ApiResponses => _apiResponses;
 
     public UiFollowingSyncForm(int maxItems = 500)
     {
@@ -442,7 +475,7 @@ public sealed class UiFollowingSyncForm : Form
             if (_found.Count == _lastCount) _idleRounds++;
             else { _idleRounds = 0; _lastCount = _found.Count; }
 
-            if (_idleRounds >= 8 || _found.Count >= _maxItems)
+            if (_idleRounds >= 12 || _found.Count >= _maxItems)
             {
                 StopReading(_found.Count >= _maxItems
                     ? "已达到设定上限。"
@@ -474,6 +507,17 @@ public sealed class UiFollowingSyncForm : Form
 
     private void Finish_Click()
     {
+        // 接口一次都没抓到时，DOM 兜底可能只有零星几个链接；
+        // 直接保存会把已有 100+ 博主误标「已取关」，必须阻止。
+        if (_apiResponses == 0)
+        {
+            MessageBox.Show(this,
+                "尚未捕获到关注列表接口响应，当前结果不完整。\n\n" + Diagnostics +
+                "\n\n为避免把已有博主误标为「已取关」，本次不保存。\n" +
+                "请等待页面加载、点左下「登录 / 重新登录抖音」后重试。",
+                "结果不完整，已阻止保存", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         if (_found.Count == 0)
         {
             var answer = MessageBox.Show(this,

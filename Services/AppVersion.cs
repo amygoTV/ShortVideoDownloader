@@ -16,14 +16,14 @@ namespace VideoDownloader.Services
     public static class AppVersion
     {
         /// <summary>当前语义化版本。发布时递增：修复=补丁号，功能=次版本号，架构=主版本号。</summary>
-        public const string Version = "1.4.0";
+        public const string Version = "1.4.1";
 
         /// <summary>本版发布日期（yyyy-MM-dd）。</summary>
-        public const string Released = "2026-12-03";
+        public const string Released = "2026-12-23";
 
         /// <summary>本版一句话摘要，用于 --version 与关于界面。</summary>
         public const string Summary =
-            "新增 macOS 版（Avalonia 11 / net8.0，Apple Silicon 与 Intel 双架构）：核心业务与 Windows 版链接编译共享同一份源码，UI 独立重写；浏览器 Cookie 导入、追更配置与无头自检同步补齐。";
+            "修复抖音新版个人主页导致关注列表同步为 0/1 人：入口改为点击「关注 N」统计块并加就绪判定与防误覆盖保护；修复 Windows 旧版自动更新误下载 macOS 包；修复 dist 产物污染 Windows 编译。";
 
         public static string Display => "v" + Version;
 
@@ -69,6 +69,11 @@ namespace VideoDownloader.Services
         /// <summary>找不到日志文件时的兜底内容，保证"更新日志"入口永远有东西可看。</summary>
         public const string FallbackChangelog =
             "# 更新日志\n\n" +
+            "## v1.4.1 (2026-12-23)\n" +
+            "- 修复关注列表同步：抖音 2026 新版个人主页移除了 `showTab=follow` 标签页，入口改为点击主页「关注 N」统计块（`data-e2e=user-info-follow`），并等待关注数渲染后再点击；滚动分页与 DOM 兜底同步增强。\n" +
+            "- 新增防误覆盖保护：未捕获到关注列表接口响应时禁止保存残缺结果，避免把已有博主误标「已取关」。\n" +
+            "- 修复旧版 Windows 自动更新误下载 macOS 包：Release 资产上传顺序改为 win-x64 优先，让 v1.3.4 及更早版本也能顺利升级到修复版。\n" +
+            "- 修复交叉发布产物 `dist/` 污染 Windows net48 编译（CS1069 / CS7069）。\n\n" +
             "## v1.4.0 (2026-12-03)\n" +
             "- 新增 macOS 版：独立工程 `mac/`，Avalonia 11 + net8.0，支持 osx-arm64（Apple Silicon）与 osx-x64（Intel），青紫玻璃主题与 Windows 版对齐。\n" +
             "- 核心业务逻辑抽到 `core/VideoDownloader.Core.csproj`，Windows（net48）与 macOS（net8.0）链接编译同一份源码，不再复制粘贴。\n" +
