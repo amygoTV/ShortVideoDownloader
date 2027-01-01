@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -16,26 +17,28 @@ using VideoDownloader.UI;
 namespace VideoDownloader;
 
 /// <summary>
-/// 关注列表读取窗口（v1.1.0 重构）。
+/// 抖音关注列表读取窗口（v1.5.1 修复版）。
 ///
-/// 之前"同步关注列表永远是 0 位博主"的四个原因与对应修复：
-///   1. 用独立 webview2 用户数据目录 → 拿不到登录窗口的 Cookie。现在统一 BrowserSession 全局会话。
-///   2. 必须手动点"开始同步"才工作，直接点"完成"就是空列表。现在页面加载后自动开始。
-///   3. 只 hook fetch/XHR，接口路径变化或页面用别的方式请求就完全收不到。
-///      现在同时用 WebResourceResponseReceived 抓响应体、注入脚本抓 fetch/XHR、DOM 链接兜底。
-///   4. 解析器只认顶层 followings + status_code=0。现在兼容 data 包装/多种列表名/嵌套 user 对象。
+/// 历史问题与根因（勿回退）：
+///   1. 独立 webview2 用户数据目录拿不到登录 Cookie → 统一 BrowserSession 全局会话。
+///   2. 抖音 2026 新版主页移除了 showTab=follow；入口是头部「关注 N」统计块
+///      （data-e2e="user-info-follow"），且必须等数字渲染后再点，否则不弹列表。
+///   3. 关注列表弹窗是懒加载列表：**一次 scrollTop=scrollHeight 跳到最底只会加载 1 页就卡住**
+///      （2027-01 实测只拿到 offset=0/20 共 40 人）。真实鼠标滚轮 / 小步增量滚动才会继续
+///      请求 offset=40/60/…，所以这里改为每 450ms 对弹窗列表容器小步向下滚动，
+///      并根据「是否真的到容器底部」判断空闲，而不是盲目按轮次判定到底。
+///   4. 同一个接口响应会同时被网络层（WebResourceResponseReceived）与页面 hook 捕获两次，
+///      旧代码把接口响应次数重复计数；现在按 offset / 内容去重。
+///   5. DOM 里的 /user/ 链接包含首页推荐等无关用户（旧日志里多出的 1 条就是），
+///      只用于诊断统计，绝不并入结果；结果只来自接口。
 ///
-/// 另外：自动点击"关注"标签、滚动所有可滚动容器、点"加载更多"、
-/// 未登录时提供窗口内「登录抖音」按钮、详细诊断日志 following-sync.log。
+/// 诊断日志：%LOCALAPPDATA%\ShortVideoDownloader\following-sync.log
 /// </summary>
 public sealed class UiFollowingSyncForm : Form
 {
-    // 抖音 2026 新版个人主页已移除 showTab=follow 标签页；
-    // 真正的关注列表入口是主页头部「关注 N」统计块（data-e2e="user-info-follow"），
-    // 点击后弹出关注列表并请求 /aweme/v1/web/user/following/list/。
     private const string FollowUrl = "https://www.douyin.com/user/self";
 
-    // 注入到每个文档：捕获接口响应 + 自动点开关注标签 + DOM 兜底扫描博主链接
+    // 注入到每个文档：捕获接口响应 + 等关注数渲染后点开关注列表 + 小步滚动弹窗列表
     private const string HookScript = @"
 (function () {
   if (window.__svdFollowHooked) { return; }
@@ -48,8 +51,12 @@ public sealed class UiFollowingSyncForm : Form
     for (var i = 0; i < frags.length; i++) { if (u.indexOf(frags[i]) >= 0) { return true; } }
     return false;
   }
-  function send(type, body) {
-    try { window.chrome.webview.postMessage({ type: type, body: String(body) }); } catch (e) { }
+  function send(type, body, url) {
+    try {
+      var msg = { type: type, body: String(body) };
+      if (url) { msg.url = String(url); }
+      window.chrome.webview.postMessage(msg);
+    } catch (e) { }
   }
   var origFetch = window.fetch;
   if (origFetch) {
@@ -59,7 +66,7 @@ public sealed class UiFollowingSyncForm : Form
         var a = arguments[0];
         var url = (a && a.url) ? a.url : a;
         if (match(String(url))) {
-          p.then(function (r) { return r.clone().text(); }).then(function (t) { send('following', t); }).catch(function () { });
+          p.then(function (r) { return r.clone().text(); }).then(function (t) { send('following', t, String(url)); }).catch(function () { });
         }
       } catch (e) { }
       return p;
@@ -70,15 +77,13 @@ public sealed class UiFollowingSyncForm : Form
   var origSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function () {
     if (match(String(this.__svdUrl))) {
-      this.addEventListener('load', function () { try { send('following', this.responseText); } catch (e) { } });
+      this.addEventListener('load', function () { try { send('following', this.responseText, this.__svdUrl); } catch (e) { } });
     }
     return origSend.apply(this, arguments);
   };
 
-  // 打开关注列表弹窗/标签，且只点一次。
-  // v1.4.1：抖音 2026 新版个人主页已移除 showTab=follow 标签页，
-  // 入口改为主页头部「关注 N」统计块（data-e2e=""user-info-follow""），点击后弹出列表并发 following/list 接口。
-  // 旧版只认 role=tab 的「关注」，绝不点顶部导航的「关注」频道链接（会跳到 /follow 空页）。
+  // 打开关注列表弹窗，且只点一次。
+  // 必须等「关注 N」里的数字渲染出来再点 —— 骨架屏阶段该节点也有，但点了不弹列表。
   window.__svdTabClicked = false;
   window.__svdOpenFollowList = function () {
     if (window.__svdTabClicked) { return true; }
@@ -87,31 +92,25 @@ public sealed class UiFollowingSyncForm : Form
       if (trigger) {
         var label = (trigger.innerText || '').trim().replace(/\s+/g, ' ');
         var r0 = trigger.getBoundingClientRect();
-        // 骨架屏阶段该节点也存在，但只有「关注」没有数字；此时点击不会弹列表。
-        // 必须等关注数（如「关注 145」）渲染出来再点，否则会永久错过入口。
         if (r0.width > 0 && r0.height > 0 && /\d/.test(label)) {
           window.__svdTabClicked = true;
           trigger.click();
           send('diag', 'clicked-user-info-follow:' + label.slice(0, 40));
+          var m = label.match(/(\d+)/);
+          if (m) { send('total', m[1]); }
           return true;
         }
       }
+      // 旧版页面兜底：role=tab 的「关注」标签
       var tabs = document.querySelectorAll('[role=tab]');
       for (var i = 0; i < tabs.length; i++) {
         var t = (tabs[i].innerText || '').trim();
         if (t !== '关注' && t !== '关注列表') { continue; }
         var r = tabs[i].getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) { continue; }
-        var selected = tabs[i].getAttribute('aria-selected') === 'true' ||
-                       (tabs[i].className || '').indexOf('active') >= 0 ||
-                       (tabs[i].className || '').indexOf('selected') >= 0;
         window.__svdTabClicked = true;
-        if (selected) {
-          send('diag', 'follow-tab-already-active');
-        } else {
-          tabs[i].click();
-          send('diag', 'clicked-follow-tab-once:' + t);
-        }
+        tabs[i].click();
+        send('diag', 'clicked-follow-tab-once:' + t);
         return true;
       }
     } catch (e) { }
@@ -119,61 +118,76 @@ public sealed class UiFollowingSyncForm : Form
   };
   window.__svdClickFollowTab = window.__svdOpenFollowList;
 
-  // DOM 兜底：即使一个接口响应都没抓到，页面上的 /user/ 链接也能还原出博主
+  // 诊断用 DOM 扫描：只计数，不参与保存（接口数据才是唯一可信来源）
   window.__svdScanDom = function () {
     try {
-      var out = [], seen = {};
+      var n = 0, seen = {};
       var as = document.querySelectorAll('a[href*=""/user/""]');
       for (var i = 0; i < as.length; i++) {
         var m = (as[i].getAttribute('href') || '').match(/\/user\/([A-Za-z0-9_\-]{8,})/);
         if (!m || m[1] === 'self' || seen[m[1]]) { continue; }
-        seen[m[1]] = true;
-        var name = (as[i].innerText || '').trim();
-        if (!name) {
-          var p = as[i].parentElement;
-          for (var k = 0; k < 3 && p && !name; k++) {
-            var lines = (p.innerText || '').split('\n').map(function (s) { return s.trim(); })
-                .filter(function (s) { return s && s.length < 40; });
-            if (lines.length) { name = lines[0]; }
-            p = p.parentElement;
-          }
-        }
-        var img = as[i].querySelector('img');
-        out.push({ sec: m[1], name: name.slice(0, 40), avatar: img ? (img.src || '') : '' });
+        seen[m[1]] = true; n++;
       }
-      if (out.length) { send('dom', JSON.stringify(out)); }
-      return out.length;
+      return n;
     } catch (e) { return 0; }
   };
 
+  // 小步增量滚动关注列表弹窗里的列表容器。
+  // 实测：直接 scrollTop = scrollHeight 只会触发第一页；必须按视口高度逐段向下滚，
+  // 并在触底后轻微回退再滚到底，让底部懒加载哨兵再次触发。只滚该容器，不滚 window。
+  window.__svdListEl = null;
+  window.__svdLastScrollAtBottom = null;
   window.__svdScrollFollow = function () {
     try {
-      window.__svdOpenFollowList();
-      var se = document.scrollingElement || document.documentElement;
-      var h = Math.max(se ? se.scrollHeight : 0, document.body ? document.body.scrollHeight : 0);
-      window.scrollTo(0, h); if (se) { se.scrollTop = h; }
-      var all = document.querySelectorAll('div,ul,section');
-      for (var i = 0; i < all.length; i++) {
-        var d = all[i].scrollHeight - all[i].clientHeight;
-        if (d > 20 && all[i].clientHeight > 150) { all[i].scrollTop = all[i].scrollHeight; }
+      var el = window.__svdListEl;
+      if (!el || !el.isConnected) {
+        var best = null, bestLinks = 0;
+        var all = document.querySelectorAll('div,ul,section');
+        for (var i = 0; i < all.length; i++) {
+          var e = all[i];
+          if (e.scrollHeight - e.clientHeight <= 20) { continue; }
+          var ov = '';
+          try { ov = getComputedStyle(e).overflowY; } catch (x) { }
+          if (ov !== 'auto' && ov !== 'scroll') { continue; }
+          var links = e.querySelectorAll('a[href*=""/user/""]').length;
+          if (links > bestLinks) { bestLinks = links; best = e; }
+        }
+        if (!best || bestLinks < 2) { return; }
+        el = window.__svdListEl = best;
       }
-      var more = document.querySelectorAll('button,div,span,a');
-      for (var j = 0; j < more.length; j++) {
-        var t = (more[j].innerText || '').trim();
-        if (t === '加载更多' || t === '查看更多' || t === '展开更多') { more[j].click(); break; }
+      var max = el.scrollHeight - el.clientHeight;
+      if (max <= 0) { return; }
+      var step = Math.max(480, Math.round(el.clientHeight * 1.1));
+      var before = el.scrollTop;
+      var next = before + step;
+      var atBottom = before >= max - 2;
+      if (atBottom) {
+        // 触底：轻微回退再滚到底，制造新的滚动位置以重新触发懒加载
+        el.scrollTop = Math.max(0, max - Math.max(80, Math.round(step * 0.3)));
+        el.dispatchEvent(new Event('scroll', { bubbles: true }));
+        next = max;
       }
-      window.__svdScanDom();
+      if (next > max) { next = max; }
+      if (next !== el.scrollTop) {
+        el.scrollTop = next;
+        el.dispatchEvent(new Event('scroll', { bubbles: true }));
+      }
+      var nowBottom = el.scrollTop >= max - 2;
+      // 在底部时每次都上报（重启同步时不依赖旧状态），离开底部只在切换时报一次
+      if (nowBottom || nowBottom !== window.__svdLastScrollAtBottom) {
+        window.__svdLastScrollAtBottom = nowBottom;
+        send('scroll', nowBottom ? 'bottom' : 'moving');
+      }
     } catch (e) { }
   };
 
   var tries = 0;
   var timer = setInterval(function () {
     tries++;
-    window.__svdClickFollowTab();
-    window.__svdScanDom();
-    if (tries > 30) { clearInterval(timer); }
-  }, 1200);
-  window.addEventListener('load', function () { window.__svdClickFollowTab(); window.__svdScanDom(); });
+    if (!window.__svdTabClicked) { window.__svdOpenFollowList(); }
+    if (window.__svdTabClicked || tries > 40) { clearInterval(timer); }
+  }, 800);
+  window.addEventListener('load', function () { window.__svdOpenFollowList(); });
 })();";
 
     private static readonly string LogPath = Path.Combine(
@@ -186,6 +200,7 @@ public sealed class UiFollowingSyncForm : Form
     private readonly FlatButton _startButton, _stopButton, _finishButton, _cancelButton, _loginButton;
     private readonly Dictionary<string, FollowingEntry> _found =
         new Dictionary<string, FollowingEntry>(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _seenPayloads = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private readonly object _gate = new object();
 
     private bool _initialized;
@@ -194,6 +209,8 @@ public sealed class UiFollowingSyncForm : Form
     private int _idleRounds;
     private int _lastCount;
     private int _maxItems;
+    private int _scrollTicks;
+    private DateTime _startedUtc;
 
     // 诊断计数（写入日志并在状态栏提示，定位"到底是哪一步没拿到数据"）
     private int _apiResponses;
@@ -201,6 +218,9 @@ public sealed class UiFollowingSyncForm : Form
     private int _domHits;
     private int _lastStatus;
     private string _lastApiMessage = "";
+    private bool _sawLastPage;
+    private bool _listAtBottom;
+    private int _expectedTotal;
 
     /// <summary>页面加载完成后自动开始滚动读取（默认开启）。</summary>
     public bool AutoStart { get; set; } = true;
@@ -217,17 +237,26 @@ public sealed class UiFollowingSyncForm : Form
     /// <summary>后台读取完成（正常到底、达到上限或手动停止）。</summary>
     public event EventHandler Completed;
 
+    /// <summary>接口返回的博主列表（只来自接口，不含 DOM 兜底）。</summary>
     public List<FollowingEntry> Items
     {
         get { lock (_gate) return _found.Values.OrderBy(e => e.Nickname).ToList(); }
     }
 
+    /// <summary>页面头部「关注 N」解析到的关注总数；0 表示未取到。</summary>
+    public int ExpectedTotal => _expectedTotal;
+
     /// <summary>给管理器的诊断摘要。</summary>
     public string Diagnostics
-        => $"接口响应 {_apiResponses} 次 / 页面消息 {_webMessages} 次 / DOM 兜底 {_domHits} 次 / 末次 status_code={_lastStatus} {_lastApiMessage}";
+        => $"接口响应 {_apiResponses} 次 / 页面消息 {_webMessages} 次 / DOM 链接 {_domHits} 次 / " +
+           $"总数 {(_expectedTotal > 0 ? _expectedTotal.ToString() : "?")} / 末次 status_code={_lastStatus} {_lastApiMessage}".TrimEnd();
 
-    /// <summary>关注列表接口成功解析的响应次数；为 0 时只有 DOM 兜底，结果可能残缺，禁止覆盖已有列表。</summary>
+    /// <summary>关注列表接口成功解析的响应次数；为 0 时结果不完整，禁止覆盖已有列表。</summary>
     public int ApiResponses => _apiResponses;
+
+    /// <summary>是否已确认读完整份关注列表（拿到接口最后一页，或数量达到页面显示的总数）。</summary>
+    public bool IsComplete
+        => _apiResponses > 0 && (_sawLastPage || (_expectedTotal > 0 && _found.Count >= _expectedTotal));
 
     public UiFollowingSyncForm(int maxItems = 500)
     {
@@ -281,7 +310,8 @@ public sealed class UiFollowingSyncForm : Form
         Controls.Add(_status);
         Controls.Add(bottom);
 
-        _scrollTimer = new Timer { Interval = 1800 };
+        // 450ms 小步滚动：既能让懒加载及时触发，又不会把弹窗滚崩
+        _scrollTimer = new Timer { Interval = 450 };
         _scrollTimer.Tick += OnScrollTick;
 
         _startButton.Click += (_, _) => StartReading();
@@ -294,6 +324,23 @@ public sealed class UiFollowingSyncForm : Form
     }
 
     public event EventHandler ReadingStopped;
+
+    private void ResetReadState()
+    {
+        _idleRounds = 0;
+        _lastCount = 0;
+        _scrollTicks = 0;
+        _apiResponses = 0;
+        _webMessages = 0;
+        _domHits = 0;
+        _lastStatus = 0;
+        _lastApiMessage = "";
+        _sawLastPage = false;
+        _listAtBottom = false;
+        _expectedTotal = 0;
+        _startedUtc = DateTime.UtcNow;
+        lock (_gate) { _seenPayloads.Clear(); }
+    }
 
     /// <summary>日志窗口「停止读取」按钮调用。</summary>
     public void RequestStop() => StopReading("用户手动停止。");
@@ -334,10 +381,10 @@ public sealed class UiFollowingSyncForm : Form
 
     private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
     {
-        Line($"NAV success={e.IsSuccess} status={e.WebErrorStatus} url={_browser.Source}");
+        Line($"NAV success={e.IsSuccess} status={e.WebErrorStatus} url={_browser.CoreWebView2?.Source ?? _browser.Source?.ToString()}");
         if (!e.IsSuccess) { SetStatus("页面加载失败：" + e.WebErrorStatus); return; }
         if (!AutoStart || _reading || Headless) return;
-        // 等页面渲染出"关注"标签后再开始，避免第一轮空跑
+        // 等页面渲染出「关注」标签后再开始，避免第一轮空跑
         var timer = new Timer { Interval = 2000 };
         timer.Tick += (_, __) =>
         {
@@ -357,16 +404,35 @@ public sealed class UiFollowingSyncForm : Form
             var body = msg["body"]?.Value<string>();
             if (string.IsNullOrWhiteSpace(body)) return;
             _webMessages++;
+            if (type == "diag") { Line("DIAG " + body); return; }
+            if (type == "total")
+            {
+                int total;
+                if (int.TryParse(body.Trim(), out total) && total > 0)
+                {
+                    _expectedTotal = total;
+                    Line("TOTAL expected=" + total);
+                    UpdateStatus();
+                }
+                return;
+            }
+            if (type == "scroll")
+            {
+                _listAtBottom = string.Equals(body.Trim(), "bottom", StringComparison.OrdinalIgnoreCase);
+                return;
+            }
             if (type == "dom")
             {
                 var entries = DouyinFollowingParser.ParseDomList(body);
                 _domHits++;
-                Line($"DOM entries={entries.Count} rawLen={body.Length} raw={body.Substring(0, Math.Min(200, body.Length))}");
-                Merge(entries);
-                return;
+                Line($"DOM links={entries.Count} rawLen={body.Length}");
+                return; // 仅诊断：DOM 链接混有首页推荐等无关用户，绝不并入结果
             }
-            if (type == "diag") { Line("DIAG " + body); return; }
-            if (type == "following") HandlePayload(body, "hook");
+            if (type == "following")
+            {
+                var url = msg["url"]?.Value<string>() ?? "";
+                HandlePayload(body, "hook", url);
+            }
         }
         catch (Exception ex) { Line("MSG fail " + ex.Message); }
     }
@@ -385,47 +451,79 @@ public sealed class UiFollowingSyncForm : Form
                 using (var reader = new StreamReader(content, Encoding.UTF8))
                 {
                     var json = await reader.ReadToEndAsync();
-                    Line($"RESP 200 {uri} len={json.Length}");
-                    HandlePayload(json, "network");
+                    Line($"RESP 200 {uri}");
+                    HandlePayload(json, "network", uri);
                 }
             }
         }
         catch (Exception ex) { Line("RESP fail " + ex.Message); }
     }
 
-    private void HandlePayload(string json, string source)
+    private static string PayloadKey(string url, string json)
+    {
+        if (!string.IsNullOrWhiteSpace(url))
+        {
+            var m = Regex.Match(url, @"[?&]offset=(\d+)", RegexOptions.IgnoreCase);
+            if (m.Success) return "offset:" + m.Groups[1].Value;
+            // 没有 offset 的其它关注/粉丝接口：用路径 + 长度去重
+            var q = url.IndexOf('?');
+            var path = q > 0 ? url.Substring(0, q) : url;
+            return "path:" + path + ":" + (json?.Length ?? 0);
+        }
+        var s = json ?? "";
+        return "body:" + s.Length + ":" + s.Substring(0, Math.Min(48, s.Length)) +
+               ":" + s.Substring(Math.Max(0, s.Length - 24));
+    }
+
+    private void HandlePayload(string json, string source, string url)
     {
         if (string.IsNullOrWhiteSpace(json)) return;
         bool hasMore;
         int status;
         DouyinFollowingParser.ParseInfo info;
         var entries = DouyinFollowingParser.Parse(json, out hasMore, out status, out info);
+
+        var key = PayloadKey(url, json);
+        lock (_gate)
+        {
+            if (!_seenPayloads.Add(key))
+            {
+                Line($"API duplicate source={source} key={key} (hook/network 同一条响应只计一次)");
+                return;
+            }
+        }
+
         _apiResponses++;
         _lastStatus = status;
         _lastApiMessage = info.ApiMessage;
-        Line($"API source={source} len={json.Length} entries={entries.Count} hasMore={hasMore} {info}");
+        if (!hasMore) _sawLastPage = true;
+        Line($"API source={source} key={key} len={json.Length} entries={entries.Count} hasMore={hasMore} {info}");
         if (entries.Count == 0 && info.RawCount == 0)
             Line("API head=" + json.Substring(0, Math.Min(240, json.Length)).Replace("\n", " "));
-        Merge(entries);
+
+        var added = Merge(entries);
+        if (added > 0) _idleRounds = 0; // 有新数据，重置空闲计数
+
         if (status != 0 && status != -1 && _found.Count == 0)
             SetStatus($"接口返回 status_code={status}，通常是未登录或需要滑块验证；请点左下登录按钮后重试。");
         else
             UpdateStatus();
     }
 
-    private void Merge(IEnumerable<FollowingEntry> entries)
+    private int Merge(IEnumerable<FollowingEntry> entries)
     {
-        if (entries == null) return;
+        if (entries == null) return 0;
         var added = 0;
         lock (_gate)
         {
             foreach (var entry in entries)
             {
                 if (string.IsNullOrWhiteSpace(entry.SecUid)) continue;
+                entry.Platform = FollowingPlatform.Douyin;
                 FollowingEntry existing;
                 if (_found.TryGetValue(entry.SecUid, out existing))
                 {
-                    // 接口数据优先：DOM 兜底可能只有昵称，别把好数据覆盖掉
+                    // 接口数据优先，但别用空字段覆盖已有好数据
                     if (string.IsNullOrWhiteSpace(existing.UniqueId) && !string.IsNullOrWhiteSpace(entry.UniqueId))
                         existing.UniqueId = entry.UniqueId;
                     if (string.IsNullOrWhiteSpace(existing.Nickname) && !string.IsNullOrWhiteSpace(entry.Nickname))
@@ -437,18 +535,18 @@ public sealed class UiFollowingSyncForm : Form
             }
         }
         if (added > 0) Line($"MERGE +{added} total={_found.Count}");
-        UpdateStatus();
+        return added;
     }
 
     private void StartReading()
     {
         if (!_initialized || _reading) return;
         _reading = true;
-        _idleRounds = 0;
+        ResetReadState();
         _lastCount = _found.Count;
         _startButton.Enabled = false;
         _stopButton.Enabled = true;
-        SetStatus("开始同步，正在自动打开关注标签并滚动加载...");
+        SetStatus("开始同步，正在自动打开关注列表并逐段滚动加载...");
         Line("READ start auto=" + AutoStart);
         _scrollTimer.Start();
     }
@@ -461,7 +559,7 @@ public sealed class UiFollowingSyncForm : Form
         _startButton.Enabled = true;
         _stopButton.Enabled = false;
         SetStatus($"已读取 {_found.Count} 位博主。{reason}  {Diagnostics}");
-        Line($"READ stop items={_found.Count} {reason} {Diagnostics}");
+        Line($"READ stop items={_found.Count} complete={IsComplete} {reason} {Diagnostics}");
         ReadingStopped?.Invoke(this, EventArgs.Empty);
         Completed?.Invoke(this, EventArgs.Empty);
     }
@@ -472,43 +570,82 @@ public sealed class UiFollowingSyncForm : Form
         _tickBusy = true;
         try
         {
-            if (_found.Count == _lastCount) _idleRounds++;
-            else { _idleRounds = 0; _lastCount = _found.Count; }
-
-            if (_idleRounds >= 12 || _found.Count >= _maxItems)
+            // 1) 新数据计数变化（接口每合并一页都会变）→ 重置空闲
+            if (_found.Count != _lastCount)
             {
-                StopReading(_found.Count >= _maxItems
-                    ? "已达到设定上限。"
-                    : (_found.Count == 0 ? "持续无数据，请查看 following-sync.log 或点登录按钮。" : "连续多次滚动无新增，可能已到底。"));
+                _idleRounds = 0;
+                _lastCount = _found.Count;
+            }
+            // 2) 只有「容器真的在底部」才算空闲；还在往下滚时不能提前判到底
+            //    （否则页面高 16000px 时会被误判为"连续无新增"而停在 40 人）
+            if (_listAtBottom) _idleRounds++;
+            else _idleRounds = 0;
+
+            // 3) 终止条件
+            if (_expectedTotal > 0 && _found.Count >= _expectedTotal)
+            {
+                StopReading($"已读取全部 {_expectedTotal} 位关注。");
                 return;
             }
-            _ = _browser.CoreWebView2.ExecuteScriptAsync("window.__svdScrollFollow && window.__svdScrollFollow()");
+            if (_sawLastPage && _apiResponses > 0 && _idleRounds >= 3)
+            {
+                StopReading("接口已返回最后一页。");
+                return;
+            }
+            if (_found.Count >= _maxItems)
+            {
+                StopReading("已达到设定上限。");
+                return;
+            }
+            if (_idleRounds >= 16)
+            {
+                StopReading(_found.Count == 0
+                    ? "滚动到底仍无接口数据，请查看 following-sync.log 或点登录按钮。"
+                    : "已滚动到列表底部且连续无新增，读取结束。");
+                return;
+            }
+            if ((DateTime.UtcNow - _startedUtc).TotalSeconds > 300)
+            {
+                StopReading("读取超时（5 分钟）。");
+                return;
+            }
+
+            _scrollTicks++;
+            if (_scrollTicks % 12 == 0)
+                Line($"SCROLL ticks={_scrollTicks} found={_found.Count} atBottom={_listAtBottom} " +
+                     $"idle={_idleRounds} expected={_expectedTotal} api={_apiResponses}");
+            try
+            {
+                _ = _browser.CoreWebView2?.ExecuteScriptAsync(
+                    "window.__svdScrollFollow && window.__svdScrollFollow()");
+            }
+            catch { /* 页面尚未就绪 */ }
         }
-        catch { /* ignore */ }
         finally { _tickBusy = false; }
     }
 
     private void UpdateStatus()
     {
+        if (InvokeRequired) { try { BeginInvoke(new Action(UpdateStatus)); } catch { } return; }
         if (_found.Count > 0)
         {
+            var total = _expectedTotal > 0 ? $" / {_expectedTotal}" : "";
             SetStatus(_reading
-                ? $"正在同步... 已读取 {_found.Count} 位博主（{Diagnostics}）"
-                : $"已读取 {_found.Count} 位博主。点「开始同步」继续加载。");
+                ? $"正在同步... 已读取 {_found.Count}{total} 位博主（{Diagnostics}）"
+                : $"已读取 {_found.Count}{total} 位博主。点「开始同步」继续加载。");
             return;
         }
         if (!LoginStateStore.IsLoggedIn("douyin"))
             SetStatus("尚未检测到抖音登录 Cookie：请点左下「登录 / 重新登录抖音」，登录后会自动重新同步。");
         else if (_apiResponses == 0 && _webMessages == 0)
-            SetStatus("页面还在加载。若一直为空，请在页面里手动点开「关注」标签，或点左下登录按钮。");
+            SetStatus("页面还在加载。若一直为空，请在页面里手动点开「关注」列表，或点左下登录按钮。");
         else
             SetStatus($"暂未解析出博主（{Diagnostics}）；请确认已在页面内登录并打开关注列表。");
     }
 
     private void Finish_Click()
     {
-        // 接口一次都没抓到时，DOM 兜底可能只有零星几个链接；
-        // 直接保存会把已有 100+ 博主误标「已取关」，必须阻止。
+        // 接口一次都没抓到时，结果必然不完整；直接保存会把已有 100+ 博主误标「已取关」，必须阻止。
         if (_apiResponses == 0)
         {
             MessageBox.Show(this,
@@ -545,8 +682,7 @@ public sealed class UiFollowingSyncForm : Form
         BrowserSession.RebuildAllCookies();
         Line("LOGIN dialog closed loggedIn=" + LoginStateStore.IsLoggedIn("douyin") +
             " globalCookies=" + BrowserSession.GlobalCookieCount());
-        _apiResponses = 0; _webMessages = 0; _domHits = 0;
-        _lastStatus = 0; _lastApiMessage = "";
+        ResetReadState();
         AutoStart = true;
         if (_initialized)
         {

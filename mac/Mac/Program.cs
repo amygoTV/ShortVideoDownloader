@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Themes.Fluent;
 using Avalonia.VisualTree;
 using VideoDownloader.Mac.Views;
+using VideoDownloader.Models;
 using VideoDownloader.Platform;
 using VideoDownloader.Services;
 using VideoDownloader.UI;
@@ -219,6 +220,26 @@ namespace VideoDownloader.Mac
             catch (Exception ex)
             {
                 failures.Add("小红书解析异常：" + ex.Message);
+            }
+
+            // 3.6) 关注平台链接识别（v1.5.1：三平台分开，小红书不被误判为抖音）
+            try
+            {
+                string p, i, u;
+                if (!FollowingPlatform.TryParseProfileInput("https://space.bilibili.com/568268570?spm_id_from=333", out p, out i, out u) ||
+                    p != FollowingPlatform.Bilibili || i != "568268570")
+                    failures.Add("B 站主页链接识别失败");
+                if (!FollowingPlatform.TryParseProfileInput("https://www.xiaohongshu.com/user/profile/6a8f9587000000001f01c0ad", out p, out i, out u) ||
+                    p != FollowingPlatform.Xiaohongshu || i != "6a8f9587000000001f01c0ad")
+                    failures.Add("小红书主页链接识别失败（可能被误判为抖音）");
+                if (!FollowingPlatform.TryParseProfileInput("https://www.douyin.com/user/MS4wLjABAAAAabc", out p, out i, out u) ||
+                    p != FollowingPlatform.Douyin || i != "MS4wLjABAAAAabc")
+                    failures.Add("抖音主页链接识别失败");
+                Write("FOLLOWPLAT ok");
+            }
+            catch (Exception ex)
+            {
+                failures.Add("关注平台识别异常：" + ex.Message);
             }
 
             // 4) 多语言词条可用

@@ -13,6 +13,7 @@ Windows 与 macOS 桌面下载工具，界面采用深色赛博朋克霓虹风�
 
 - **霓虹多页面界面**：深色霓虹主题（可切换明暗）、左侧分组导航（工作台 / 平台 / 管理）、首页 + 6 大平台页 + 4 个管理页；“任务中心 / 收藏与喜欢 / 订阅关注 / 设置”提供对应入口与说明
 - **多平台**：抖音、哔哩哔哩、YouTube、X (Twitter)、TikTok、Telegram、微博、小红书、快手、知乎的链接均可识别并归类（由 yt-dlp / 内置浏览器 / 内置解析器下载）
+- **订阅关注按平台分开**：订阅管理窗口顶部有 抖音 / 小红书 / B 站 页签，各平台关注列表、订阅、备注、暂停、已追更记录完全独立；抖音关注列表一键同步（滚动加载全部），B 站关注列表用已登录 Cookie 自动翻页同步；手动添加订阅自动识别三平台主页链接。
 - **小红书**：内置 SSR 解析器（yt-dlp 无小红书提取器），视频笔记下载无水印直链（多清晰度、备用 CDN 自动重试、断点续传、仅音频 MP3），图文笔记整组下载原图到 `01.jpg / 02.webp …`；支持 `xhslink.com` 短链，桌面端被跳登录时自动回退移动端 H5
 - **三种输入方式**
   - 单链接：粘贴一条视频链接
@@ -93,6 +94,13 @@ dist/osx-arm64/ShortVideoDownloader --gui-selftest
 ```powershell
 .\bin\Debug\net48\VideoDownloader.exe --douyin-test "https://www.douyin.com/user/MS4wLjAB..." 45
 # 日志：%TEMP%\svd-douyin-test.log
+```
+
+订阅关注布局自检（底部备注行/操作行不重叠、不被裁切，已纳入 Windows CI）：
+
+```powershell
+.\\bin\\Debug\\net48\\VideoDownloader.exe --following-ui-selftest
+# 日志：%TEMP%\\svd-following-ui-selftest.log
 ```
 
 小红书离线自检（内置桌面 / 移动 SSR 夹具，可附带真实 HTML 样本目录）：

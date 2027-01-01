@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Drawing;
@@ -187,6 +187,29 @@ internal static class Program
         if (args.Length >= 1 && args[0].Equals("--following-test", StringComparison.OrdinalIgnoreCase))
         {
             Environment.ExitCode = FollowingStoreSelfTest();
+            return;
+        }
+
+        // 订阅关注窗口布局自检：--following-ui-selftest（验证底部三行不重叠、不被裁切）
+        if (args.Length >= 1 && args[0].Equals("--following-ui-selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = Run(FollowingUiSelfTestAsync(args.Length >= 2 ? args[1] : null));
+            return;
+        }
+
+        // 关注列表同步诊断：--following-sync-test [秒数]（用本机已登录会话实测抖音关注同步，日志 %TEMP%\svd-following-sync-test.log）
+        if (args.Length >= 1 && args[0].Equals("--following-sync-test", StringComparison.OrdinalIgnoreCase))
+        {
+            var secs = args.Length >= 2 && int.TryParse(args[1], out var sec) ? sec : 120;
+            Environment.ExitCode = Run(FollowingSyncTestAsync(secs));
+            return;
+        }
+
+        // B 站关注列表诊断：--bilibili-follow-test [cookie文件]（用已登录 Cookie 读取关注列表，日志 %TEMP%\svd-bili-follow-test.log）
+        if (args.Length >= 1 && args[0].Equals("--bilibili-follow-test", StringComparison.OrdinalIgnoreCase))
+        {
+            var cookieFile = args.Length >= 2 ? args[1] : VideoDownloader.Services.LoginStateStore.CookiePath("bilibili");
+            Environment.ExitCode = Run(BilibiliFollowTestAsync(cookieFile));
             return;
         }
 
@@ -955,12 +978,86 @@ internal static class Program
             var kept = reloaded.Entries.First(e => e.SecUid == "sec_a");
             Write($"CLEARCACHE total={reloaded.Entries.Count} note={kept.Note} downloaded={kept.DownloadedIds.Count}");
 
+            // ── 多平台隔离（v1.5.1）──
+            // 1) B 站条目与抖音条目共存；合并 B 站列表不得把抖音条目误标取关 / 混在一起
+            reloaded.MergeFollowList(FollowingPlatform.Douyin, new[]
+            {
+                new Models.FollowingEntry { Platform = FollowingPlatform.Douyin, SecUid = "sec_shared", Nickname = "抖音号主" }
+            });
+            reloaded.MergeFollowList(FollowingPlatform.Bilibili, new[]
+            {
+                new Models.FollowingEntry { Platform = FollowingPlatform.Bilibili, SecUid = "10086", Nickname = "B站UP" },
+                new Models.FollowingEntry { Platform = FollowingPlatform.Bilibili, SecUid = "10087", Nickname = "B站UP2" }
+            });
+            reloaded.SetNote(FollowingPlatform.Bilibili, "10086", "跨平台备注");
+            var bili1 = reloaded.Entries.First(e => e.PlatformKey == FollowingPlatform.Bilibili && e.SecUid == "10086");
+            var dyShared = reloaded.Entries.First(e => e.PlatformKey == FollowingPlatform.Douyin && e.SecUid == "sec_shared");
+            var dyA = reloaded.Entries.First(e => e.PlatformKey == FollowingPlatform.Douyin && e.SecUid == "sec_a");
+
+            // 2) 不完整合并（markMissing=false）不得把未出现的 B 站博主标成已取关
+            reloaded.MergeFollowList(FollowingPlatform.Bilibili, new[]
+            {
+                new Models.FollowingEntry { Platform = FollowingPlatform.Bilibili, SecUid = "10086", Nickname = "B站UP改名" }
+            }, false);
+            var bili2Partial = reloaded.Entries.First(e => e.PlatformKey == FollowingPlatform.Bilibili && e.SecUid == "10087");
+            var partialKept = bili2Partial.Followed && bili1.Nickname == "B站UP改名" && bili1.Note == "跨平台备注";
+
+            // 3) 完整合并才把未出现的同平台条目标记取关，且仍不影响其它平台
+            reloaded.MergeFollowList(FollowingPlatform.Bilibili, new[]
+            {
+                new Models.FollowingEntry { Platform = FollowingPlatform.Bilibili, SecUid = "10086", Nickname = "B站UP" }
+            }, true);
+            var bili2Gone = reloaded.Entries.First(e => e.PlatformKey == FollowingPlatform.Bilibili && e.SecUid == "10087");
+            var platformOk = bili1.ProfileUrl == "https://space.bilibili.com/10086"
+                             && dyShared.Followed && dyShared.ProfileUrl == "https://www.douyin.com/user/sec_shared"
+                             && dyA.PlatformKey == FollowingPlatform.Douyin && bili1.Note == "跨平台备注"
+                             && partialKept && !bili2Gone.Followed
+                             && !reloaded.Entries.Any(e => e.SecUid == "sec_shared" && e.PlatformKey == FollowingPlatform.Bilibili);
+            Write($"PLATFORM biliUrl={bili1.ProfileUrl} dySharedFollowed={dyShared.Followed} partialKept={partialKept} bili2Gone={!bili2Gone.Followed}");
+
+            // 4) 主页链接识别三个平台（顺序：小红书先于抖音，避免 /user/profile/ 误判）
+            string dp, di, du;
+            var urlOk =
+                FollowingPlatform.TryParseProfileInput("https://www.douyin.com/user/MS4wLjABAAAAxyz123", out dp, out di, out du)
+                && dp == FollowingPlatform.Douyin && di == "MS4wLjABAAAAxyz123" && du.StartsWith("https://www.douyin.com/user/")
+                && FollowingPlatform.TryParseProfileInput("https://space.bilibili.com/568268570?spm_id_from=333", out dp, out di, out du)
+                && dp == FollowingPlatform.Bilibili && di == "568268570" && du == "https://space.bilibili.com/568268570"
+                && FollowingPlatform.TryParseProfileInput("https://www.xiaohongshu.com/user/profile/6a8f9587000000001f01c0ad?xsec_token=abc", out dp, out di, out du)
+                && dp == FollowingPlatform.Xiaohongshu && di == "6a8f9587000000001f01c0ad"
+                && !FollowingPlatform.TryParseProfileInput("https://example.com/whatever", out dp, out di, out du);
+            Write($"URL ok={urlOk}");
+
+            // 5) B 站关注接口 JSON 解析
+            int biliTotal;
+            var biliList = BilibiliFollowingClient.ParseFollowingsJson(
+                "{\"code\":0,\"data\":{\"total\":2,\"list\":[" +
+                "{\"mid\":10086,\"uname\":\"UP1\",\"face\":\"http://i0.hdslb.com/a.jpg\"}," +
+                "{\"mid\":10087,\"uname\":\"UP2\",\"face\":\"\"}]}}", out biliTotal);
+            var biliParseOk = biliTotal == 2 && biliList.Count == 2 &&
+                              biliList[0].PlatformKey == FollowingPlatform.Bilibili &&
+                              biliList[0].SecUid == "10086" && biliList[0].Nickname == "UP1" &&
+                              biliList[1].SecUid == "10087";
+            Write($"BILIPARSE total={biliTotal} count={biliList.Count} ok={biliParseOk}");
+
+            // 6) 旧版 following.json（无 platform 字段）按抖音兼容读取
+            var legacyPath = Path.Combine(Path.GetTempPath(), "svd-following-legacy-" + Guid.NewGuid().ToString("N") + ".json");
+            File.WriteAllText(legacyPath,
+                "[{\"SecUid\":\"sec_legacy\",\"Nickname\":\"老数据\",\"Subscribed\":true,\"DownloadedIds\":[\"v1\"]}]");
+            var legacyStore = new FollowingStore(legacyPath);
+            legacyStore.Load();
+            var legacyOk = legacyStore.Entries.Count == 1 &&
+                           legacyStore.Entries[0].PlatformKey == FollowingPlatform.Douyin &&
+                           legacyStore.Entries[0].ProfileUrl == "https://www.douyin.com/user/sec_legacy";
+            Write($"LEGACY ok={legacyOk}");
+            try { File.Delete(legacyPath); } catch { }
+
             // 恢复干净状态
             reloaded.ClearCache(false);
 
             var ok = added == 2 && sub.Subscribed && fresh1.Count == 2 && fresh2.Count == 1
                      && reloadedDownloaded == 3 && ua.Subscribed && !ub.Followed
-                     && kept.Note == "测试备注" && kept.DownloadedIds.Count == 0;
+                     && kept.Note == "测试备注" && kept.DownloadedIds.Count == 0
+                     && platformOk && urlOk && biliParseOk && legacyOk;
             Write(ok ? "OK" : "FAIL");
             return ok ? 0 : 1;
         }
@@ -1066,6 +1163,90 @@ internal static class Program
         catch (Exception ex) { Write("JSON FAIL " + ex.Message); }
         try { window.Close(); } catch { /* ignore */ }
         return window.Items.Count > 0 ? 0 : 1;
+    }
+
+    private static async Task<int> FollowingUiSelfTestAsync(string shotPath = null)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-following-ui-selftest.log");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            File.WriteAllText(logPath, "");
+            using (var form = new UiFollowingManagerForm())
+            {
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new Point(-4000, -4000);
+                form.Show();
+                Application.DoEvents();
+                await Task.Delay(300);
+                Application.DoEvents();
+
+                var panel = form.LayoutBoundsForTest(out var status, out var note, out var action);
+                Write($"PANEL {panel}");
+                Write($"STATUS {status}");
+                Write($"NOTE {note}");
+                Write($"ACTION {action}");
+
+                var ok = status.Top >= panel.Top && status.Bottom <= panel.Bottom &&
+                         note.Top >= status.Bottom - 1 && note.Bottom <= action.Top + 1 &&
+                         action.Top >= note.Bottom - 1 && action.Bottom <= panel.Bottom &&
+                         note.Height >= 24 && action.Height >= 24 && status.Height >= 18 &&
+                         form.ClientRectangle.Width >= 1040;
+                Write(ok ? "OK" : "FAIL");
+                if (!string.IsNullOrWhiteSpace(shotPath))
+                {
+                    try
+                    {
+                        using (var bmp = new Bitmap(form.Width, form.Height))
+                        {
+                            form.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                            bmp.Save(shotPath, System.Drawing.Imaging.ImageFormat.Png);
+                            Write("SHOT " + shotPath);
+                        }
+                    }
+                    catch (Exception ex) { Write("SHOTFAIL " + ex.Message); }
+                }
+                form.Close();
+                return ok ? 0 : 1;
+            }
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    private static async Task<int> FollowingSyncTestAsync(int seconds)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-following-sync-test.log");
+        try { File.WriteAllText(logPath, ""); } catch { /* ignore */ }
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        var form = new UiFollowingSyncForm { Headless = true, AutoStart = false, ShowInTaskbar = false };
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        form.LogLine += Write;
+        form.Completed += (_, _) => done.TrySetResult(true);
+        await form.StartAsync();
+        var finished = await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(seconds)));
+        Write($"RESULT items={form.Items.Count} expected={form.ExpectedTotal} complete={form.IsComplete} api={form.ApiResponses}");
+        Write($"DIAG {form.Diagnostics}");
+        Write(finished == done.Task ? "DONE" : "TIMEOUT");
+        var ok = finished == done.Task && form.Items.Count > 0;
+        try { form.Close(); } catch { /* ignore */ }
+        return ok ? 0 : 1;
+    }
+
+    private static async Task<int> BilibiliFollowTestAsync(string cookieFile)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-bili-follow-test.log");
+        try { File.WriteAllText(logPath, ""); } catch { /* ignore */ }
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            var log = new Progress<string>(Write);
+            var res = await BilibiliFollowingClient.FetchAsync(cookieFile, log, CancellationToken.None);
+            Write($"RESULT user={res.UserName} mid={res.UserId} total={res.Total} entries={res.Entries.Count}");
+            foreach (var e in res.Entries.Take(5))
+                Write($"ITEM {e.SecUid} | {e.Nickname} | {e.ProfileUrl}");
+            return res.Entries.Count > 0 ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
     }
 
     private static async Task<int> DouyinHeadlessTestAsync(string url, int seconds)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -66,6 +66,13 @@ namespace VideoDownloader.UI
                     kind == Kind.Primary || kind == Kind.Danger ? Color.White : Theme.Text);
             }
             return b;
+        }
+
+        /// <summary>在「主按钮 / 次按钮」之间切换（平台页签等选中态使用）。</summary>
+        public void SetPrimary(bool primary)
+        {
+            _kind = primary ? Kind.Primary : Kind.Secondary;
+            ApplyTheme();
         }
 
         /// <summary>主题切换后重绘图标颜色与前景色。</summary>

@@ -16,14 +16,14 @@ namespace VideoDownloader.Services
     public static class AppVersion
     {
         /// <summary>当前语义化版本。发布时递增：修复=补丁号，功能=次版本号，架构=主版本号。</summary>
-        public const string Version = "1.5.0";
+        public const string Version = "1.5.1";
 
         /// <summary>本版发布日期（yyyy-MM-dd）。</summary>
         public const string Released = "2027-01-01";
 
         /// <summary>本版一句话摘要，用于 --version 与关于界面。</summary>
         public const string Summary =
-            "新增小红书与 Bilibili 登录 + 下载：小红书内置 SSR 解析（视频无水印直链 / 图文原图，支持 xhslink 短链、视频备用地址与断点续传）；Bilibili 走 yt-dlp 全链路，登录后解锁 1080P 高清；macOS 首页默认使用平台页登录的全局 Cookie。";
+            "修复订阅关注布局与同步：订阅管理窗口改为按平台（抖音 / 小红书 / B 站）分开，修复备注输入行被按钮行遮盖；抖音关注同步改为小步滚动弹窗列表并去重、按总数校验，完整读取全部关注（实测 144/144）；新增 B 站关注列表同步。";
 
         public static string Display => "v" + Version;
 
@@ -69,6 +69,12 @@ namespace VideoDownloader.Services
         /// <summary>找不到日志文件时的兜底内容，保证"更新日志"入口永远有东西可看。</summary>
         public const string FallbackChangelog =
             "# 更新日志\n\n" +
+            "## v1.5.1 (2027-01-01)\n" +
+            "- 布局修复：订阅关注窗口底部「备注输入行」原被操作按钮行遮盖，改为三行固定高度的 TableLayoutPanel；顶部改为「平台页签 + 工具栏」两行，窗口最小尺寸调整为 1040×700。\n" +
+            "- 订阅关注按平台分开：新增平台字段（兼容旧 following.json 按抖音读取），抖音 / 小红书 / B 站各自独立列表、独立订阅/备注/暂停/删除，互不影响；Windows 与 macOS 均支持页签切换，手动添加自动识别三平台主页链接。\n" +
+            "- 抖音关注同步修复：弹窗列表改为小步增量滚动（一次跳到底只会加载 1 页），hook 与网络层重复捕获的同一响应去重，结果只采信接口并按页面「关注 N」总数 / 最后一页校验完整性；不再把 DOM 里混入的推荐用户当作关注（实测 144/144，接口 8 页）。\n" +
+            "- 新增 B 站关注列表同步：使用已登录 Cookie 调官方接口自动翻页（实测 100/100）；未读完整时只增量补充，不把未出现的博主误标「已取关」。\n" +
+            "- 新增 `--following-ui-selftest`（订阅窗口布局无重叠自检，已加入 Windows CI）。\n\n" +
             "## v1.5.0 (2027-01-01)\n" +
             "- 新增小红书登录 + 下载：内置 SSR 解析器（yt-dlp 无小红书提取器），支持视频笔记无水印直链（多清晰度 / 备用 CDN / 断点续传 / 仅音频）与图文笔记原图整组下载（01.jpg…），兼容 xhslink 短链、桌面端与移动端两种数据结构，桌面 UA 被跳登录时自动回退移动 UA。\n" +
             "- 新增 Bilibili 登录 + 下载：沿用 yt-dlp 完整提取链路（视频 / 合集 / UP 主主页），登录 Cookie（SESSDATA 等）解锁 1080P 高清。\n" +

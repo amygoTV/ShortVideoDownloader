@@ -32,6 +32,9 @@ namespace VideoDownloader.Mac.Views
         private readonly ListBox _list;
         private readonly TextBlock _summary;
         private readonly TextBlock _empty;
+        private readonly Dictionary<string, Button> _platformButtons =
+            new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private string _platform = FollowingPlatform.Douyin;
 
         public FollowingPage()
         {
@@ -39,6 +42,7 @@ namespace VideoDownloader.Mac.Views
             {
                 RowDefinitions = new RowDefinitions
                 {
+                    new RowDefinition { Height = GridLength.Auto },
                     new RowDefinition { Height = GridLength.Auto },
                     new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }
                 },
@@ -86,6 +90,29 @@ namespace VideoDownloader.Mac.Views
 
             root.Children.Add(toolbar);
 
+            // ── 平台页签：抖音 / 小红书 / B 站 分开管理 ──
+            var tabs = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Margin = new Thickness(0, 12, 0, 12)
+            };
+            foreach (var p in FollowingPlatform.All)
+            {
+                var key = p;
+                var tab = new Button
+                {
+                    Content = FollowingPlatform.DisplayName(key),
+                    FontSize = 12,
+                    Padding = new Thickness(16, 5)
+                };
+                tab.Click += (_, _) => SwitchPlatform(key);
+                tabs.Children.Add(tab);
+                _platformButtons[key] = tab;
+            }
+            Grid.SetRow(tabs, 1);
+            root.Children.Add(tabs);
+
             // ── 列表 ──
             var listPanel = new Grid();
             _list = new ListBox
@@ -112,22 +139,43 @@ namespace VideoDownloader.Mac.Views
             };
             listPanel.Children.Add(_empty);
 
-            Grid.SetRow(listPanel, 1);
+            Grid.SetRow(listPanel, 2);
             root.Children.Add(listPanel);
             Content = root;
 
             _store.Load();
+            // 平台页签默认选中抖音；兼容旧数据（无 platform 字段 → douyin）
+            ApplyPlatformTabStyles();
             Reload();
+        }
+
+        private void SwitchPlatform(string platform)
+        {
+            _platform = FollowingPlatform.Normalize(platform);
+            ApplyPlatformTabStyles();
+            Reload();
+        }
+
+        private void ApplyPlatformTabStyles()
+        {
+            foreach (var kv in _platformButtons)
+            {
+                var active = string.Equals(kv.Key, _platform, StringComparison.OrdinalIgnoreCase);
+                kv.Value.Classes.Clear();
+                kv.Value.Classes.Add(active ? "primary" : "secondary");
+            }
         }
 
         private void Reload()
         {
             _items.Clear();
-            foreach (var e in _store.Entries.OrderByDescending(x => x.AddedAt))
+            foreach (var e in _store.Entries
+                         .Where(x => string.Equals(x.PlatformKey, _platform, StringComparison.OrdinalIgnoreCase))
+                         .OrderByDescending(x => x.AddedAt))
                 _items.Add(e);
 
             var subscribed = _items.Count(x => x.Subscribed && !x.Paused);
-            _summary.Text = $"共 {_items.Count} 位 · 追更中 {subscribed} 位";
+            _summary.Text = $"{FollowingPlatform.DisplayName(_platform)} · 共 {_items.Count} 位 · 追更中 {subscribed} 位";
             _empty.IsVisible = _items.Count == 0;
         }
 
@@ -212,7 +260,7 @@ namespace VideoDownloader.Mac.Views
             toggle.Click += (_, _) =>
             {
                 var on = !(entry.Subscribed && !entry.Paused);
-                _store.SetSubscribed(entry.SecUid, on);
+                _store.SetSubscribed(entry.PlatformKey, entry.SecUid, on);
                 Reload();
             };
             actions.Children.Add(toggle);
@@ -228,7 +276,7 @@ namespace VideoDownloader.Mac.Views
             var del = new Button { Classes = { "danger" }, Content = "删除", FontSize = 11, Padding = new Thickness(10, 3) };
             del.Click += (_, _) =>
             {
-                _store.Delete(entry.SecUid);
+                _store.Delete(entry.PlatformKey, entry.SecUid);
                 Reload();
             };
             actions.Children.Add(del);
@@ -242,7 +290,7 @@ namespace VideoDownloader.Mac.Views
         /// <summary>手动添加作者：输入主页链接或 sec_uid。</summary>
         private void AddManual()
         {
-            var input = new TextBox { Watermark = "粘贴主页链接或 sec_uid，例如 https://www.douyin.com/user/MS4wLjABAAAA..." };
+            var input = new TextBox { Watermark = "粘贴主页链接（抖音 / 小红书 / B 站）" };
             var nickname = new TextBox { Watermark = "昵称（可选）" };
 
             var dialog = new Window
@@ -258,7 +306,7 @@ namespace VideoDownloader.Mac.Views
             var panel = new StackPanel { Spacing = 12, Margin = new Thickness(20) };
             panel.Children.Add(new TextBlock
             {
-                Text = "输入抖音主页链接或 sec_uid",
+                Text = "输入博主主页链接（抖音 / 小红书 / B 站）",
                 FontSize = 13,
                 Foreground = new SolidColorBrush(MacTheme.Text)
             });
@@ -280,16 +328,19 @@ namespace VideoDownloader.Mac.Views
                 var text = (input.Text ?? "").Trim();
                 if (text.Length == 0) return;
 
-                var secUid = ExtractSecUid(text);
-                if (secUid.Length == 0) return;
+                string platform, secUid, profileUrl;
+                if (!FollowingPlatform.TryParseProfileInput(text, out platform, out secUid, out profileUrl)) return;
 
                 _store.AddManual(new FollowingEntry
                 {
+                    Platform = platform,
                     SecUid = secUid,
                     Nickname = (nickname.Text ?? "").Trim(),
                     Subscribed = true,
                     Followed = true
                 });
+                _platform = platform;
+                ApplyPlatformTabStyles();
                 Reload();
                 dialog.Hide();
                 dialog.Close();
@@ -347,7 +398,7 @@ namespace VideoDownloader.Mac.Views
             cancel.Click += (_, _) => { dialog.Hide(); dialog.Close(); };
             ok.Click += (_, _) =>
             {
-                _store.SetNote(entry.SecUid, (input.Text ?? "").Trim());
+                _store.SetNote(entry.PlatformKey, entry.SecUid, (input.Text ?? "").Trim());
                 Reload();
                 dialog.Hide();
                 dialog.Close();
@@ -366,11 +417,12 @@ namespace VideoDownloader.Mac.Views
                 var path = Path.Combine(dir, "following-export-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".csv");
 
                 var sb = new StringBuilder();
-                sb.AppendLine("昵称,抖音号,备注,sec_uid,已订阅,已暂停,已追更数,添加时间,主页链接");
+                sb.AppendLine("平台,昵称,账号,备注,标识,已订阅,已暂停,已追更数,添加时间,主页链接");
                 foreach (var e in _store.Entries)
                 {
                     sb.AppendLine(string.Join(",", new[]
                     {
+                        Csv(FollowingPlatform.DisplayName(e.PlatformKey)),
                         Csv(e.Nickname),
                         Csv(e.UniqueId),
                         Csv(e.Note),

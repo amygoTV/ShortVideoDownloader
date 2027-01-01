@@ -10,9 +10,9 @@
     <AssemblyName>VideoDownloader</AssemblyName>
     <RootNamespace>VideoDownloader</RootNamespace>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>1.5.0</Version>
-    <AssemblyVersion>1.5.0.0</AssemblyVersion>
-    <FileVersion>1.5.0.0</FileVersion>
+    <Version>1.5.1</Version>
+    <AssemblyVersion>1.5.1.0</AssemblyVersion>
+    <FileVersion>1.5.1.0</FileVersion>
     <Product>短视频下载器</Product>
     <Company>ShortVideoDownloader</Company>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
@@ -88,6 +88,7 @@
     <Compile Remove="Services\XiaohongshuDownloader.cs" />
     <Compile Remove="Services\DownloadManager.cs" />
     <Compile Remove="Services\FollowingStore.cs" />
+    <Compile Remove="Services\BilibiliFollowingClient.cs" />
     <Compile Remove="Services\HistoryStore.cs" />
     <Compile Remove="Services\LoginStateStore.cs" />
     <Compile Remove="Services\YtDlpService.cs" />
