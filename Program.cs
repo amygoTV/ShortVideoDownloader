@@ -193,7 +193,7 @@ internal static class Program
         // 订阅关注窗口布局自检：--following-ui-selftest（验证底部三行不重叠、不被裁切）
         if (args.Length >= 1 && args[0].Equals("--following-ui-selftest", StringComparison.OrdinalIgnoreCase))
         {
-            Environment.ExitCode = Run(FollowingUiSelfTestAsync(args.Length >= 2 ? args[1] : null));
+            Environment.ExitCode = FollowingUiSelfTest(args.Length >= 2 ? args[1] : null);
             return;
         }
 
@@ -1165,10 +1165,14 @@ internal static class Program
         return window.Items.Count > 0 ? 0 : 1;
     }
 
-    private static async Task<int> FollowingUiSelfTestAsync(string shotPath = null)
+    private static int FollowingUiSelfTest(string shotPath = null)
     {
         var logPath = Path.Combine(Path.GetTempPath(), "svd-following-ui-selftest.log");
-        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        void Write(string s)
+        {
+            Console.WriteLine(s);
+            try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { }
+        }
         try
         {
             File.WriteAllText(logPath, "");
@@ -1178,7 +1182,6 @@ internal static class Program
                 form.Location = new Point(-4000, -4000);
                 form.Show();
                 Application.DoEvents();
-                await Task.Delay(300);
                 Application.DoEvents();
 
                 var panel = form.LayoutBoundsForTest(out var status, out var note, out var action);
