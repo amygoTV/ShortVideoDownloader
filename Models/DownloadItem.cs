@@ -22,6 +22,10 @@ public sealed class DownloadItem : INotifyPropertyChanged
     public string Platform { get; set; } = "";
     public string VideoId { get; set; } = "";
     public List<VideoVariant> Variants { get; set; } = new();
+    /// <summary>媒体类型："video"（默认）/ "images"（图文笔记）。</summary>
+    public string MediaType { get; set; } = "";
+    /// <summary>图文笔记的原图地址列表（小红书图文）。</summary>
+    public List<string> Images { get; set; } = new();
 
     public string Title
     {

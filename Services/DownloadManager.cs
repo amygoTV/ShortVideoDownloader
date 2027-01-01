@@ -105,6 +105,7 @@ public sealed class DownloadManager
 
                 var ext = quality == "audio" ? "mp3" : "mp4";
                 var isDouyin = item.Platform == "douyin";
+                var isXhs = item.Platform == "xiaohongshu";
 
                 if (isDouyin)
                 {
@@ -120,6 +121,33 @@ public sealed class DownloadManager
                     item.FilePath = target;
                     log.Report($"抖音无水印直链 {variant.Label}：{item.Title}");
                 }
+                else if (isXhs)
+                {
+                    var media = XiaohongshuDownloader.ToMedia(item);
+                    if (media.IsVideo)
+                    {
+                        if (media.Variants.Count == 0)
+                            throw new InvalidOperationException(
+                                "这条小红书笔记还没有解析出视频源，请删掉后重新加入队列。");
+
+                        var target = Path.Combine(rootDir, relative.Replace("%(ext)s", ext));
+                        await XiaohongshuDownloader.DownloadVideoAsync(
+                            media, quality, target, itemProgress, log, ct,
+                            _service.Tools.FfmpegPath);
+                        item.FilePath = target;
+                    }
+                    else
+                    {
+                        var folderRel = YtDlpService.BuildRelativeFolder(
+                            item.Author, item.Title, item.VideoId, item.Published);
+                        var targetDir = Path.Combine(rootDir, folderRel);
+                        await XiaohongshuDownloader.DownloadImagesAsync(
+                            media, targetDir, itemProgress, log, ct);
+                        item.FilePath = targetDir;
+                        log.Report($"小红书图文 {media.Images.Count} 张：{item.Title}");
+                    }
+                }
+
                 else
                 {
                     await _service.DownloadAsync(
@@ -178,6 +206,25 @@ public sealed class DownloadManager
                 item.Title = string.IsNullOrWhiteSpace(item.VideoId)
                     ? "抖音视频"
                     : "抖音视频 " + item.VideoId;
+
+            return;
+        }
+
+        // 小红书也不走 yt-dlp（没有提取器）：元数据与直链由 XiaohongshuDownloader 解析。
+        if (item.Platform == "xiaohongshu")
+        {
+            if ((item.Variants == null || item.Variants.Count == 0) &&
+                (item.Images == null || item.Images.Count == 0))
+            {
+                var media = await XiaohongshuDownloader.ResolveAsync(item.Url, cookieSource, ct);
+                XiaohongshuDownloader.Apply(item, media);
+            }
+            if (string.IsNullOrWhiteSpace(item.VideoId))
+                item.VideoId = XiaohongshuDownloader.ExtractNoteId(item.Url);
+            if (string.IsNullOrWhiteSpace(item.Title))
+                item.Title = string.IsNullOrWhiteSpace(item.VideoId)
+                    ? "小红书笔记"
+                    : "小红书笔记 " + item.VideoId;
 
             return;
         }

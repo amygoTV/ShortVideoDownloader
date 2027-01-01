@@ -244,7 +244,7 @@ public sealed class YtDlpService
             if (host.Contains("youtube") || host.Contains("youtu.be")) return "youtube";
             if (host.Contains("twitter.com") || host == "x.com" || host.EndsWith(".x.com")) return "x";
             if (host.Contains("weibo")) return "weibo";
-            if (host.Contains("xiaohongshu") || host.Contains("xhslink")) return "xiaohongshu";
+            if (host.Contains("xiaohongshu") || host.Contains("xhslink") || host.EndsWith("rednote.com")) return "xiaohongshu";
             if (host.Contains("kuaishou")) return "kuaishou";
             if (host.Contains("zhihu")) return "zhihu";
             if (host.Contains("t.me") || host.Contains("telegram")) return "telegram";
@@ -256,17 +256,22 @@ public sealed class YtDlpService
         }
     }
 
-    public static string BuildRelativePath(
+    /// <summary>不带扩展名的相对输出前缀（图文笔记用：整条笔记落在一个目录里）。</summary>
+    public static string BuildRelativeFolder(
         string author, string title, string videoId, DateTime? published)
     {
         var a = SanitizeFileName(string.IsNullOrWhiteSpace(author) ? "未知作者" : author, 40);
         var t = SanitizeFileName(string.IsNullOrWhiteSpace(title) ? videoId : title, 60);
         var id = SanitizeFileName(videoId, 40);
         var date = published?.ToString("yyyyMMdd") ?? "00000000";
-        // 目录分隔符必须按平台给：Windows 是 "\"，macOS/Linux 是 "/"。
-        // 写死 "\" 会在 macOS 上把整段当成文件名（反斜杠不是路径分隔符）。
         var sep = PlatformInfo.IsWindows ? "\\" : "/";
-        return $"{a}{sep}{date}_{t}_{id}.%(ext)s";
+        return $"{a}{sep}{date}_{t}_{id}";
+    }
+
+    public static string BuildRelativePath(
+        string author, string title, string videoId, DateTime? published)
+    {
+        return BuildRelativeFolder(author, title, videoId, published) + ".%(ext)s";
     }
 
     /// <summary>清理 Windows 文件名中的非法字符，并处理 yt-dlp 模板符号 %。</summary>

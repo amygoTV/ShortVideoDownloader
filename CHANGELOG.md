@@ -8,6 +8,33 @@
 
 ---
 
+## v1.5.0 (2027-01-01)
+
+**主题：新增小红书 / Bilibili 登录与下载**
+
+### 新增
+- **小红书登录 + 下载**（Windows / macOS 共用 `Services/XiaohongshuDownloader.cs`）：
+  - yt-dlp 没有小红书提取器，改为直接解析笔记页 SSR（`window.__INITIAL_STATE__`），并清洗其中的 `:undefined` / `new Set(...)` 等 JS 语法；
+  - 同时兼容桌面端 `note.noteDetailMap[firstNoteId].note` 与移动端 `noteData.data.noteData` 两种结构；
+  - 视频笔记：收集 `video.media.stream` 全部清晰度（桌面 EF4/EF5、移动 h264/h265），保留 `backupUrls` 作为备用 CDN 依次重试，支持 1080P/720P/480P/最高画质/仅音频（MP3），断点续传沿用 `.part` + `.meta`；
+  - 图文笔记：下载全部原图到独立目录（`01.jpg` / `02.webp` …），视频笔记的 `imageList` 仅当封面不当作图集；
+  - 链接支持 `xhslink.com` 短链自动跳转，保留 `xsec_token` / `xsec_source` 参数；
+  - 桌面 UA 被重定向 `/login` 时自动回退移动 UA（公开笔记无需登录也可解析），登录后使用更高码率与完整数据。
+- **Bilibili 登录 + 下载**：沿用 yt-dlp 完整提取链路（单视频 / 合集 / UP 主主页），登录 Cookie（`SESSDATA` / `bili_jct` / `DedeUserID`）解锁 1080P 高清。
+- **小红书登录**：内置登录窗口（WebView2）与 macOS 平台页（浏览器 Cookie / 导入 cookies.txt）均已接入，Cookie 写入全局 `all-cookies.txt`，下载按域自动携带。
+- **macOS 首页** Cookie 源新增「已登录的全局 Cookie」，检测到平台页登录过则默认选中，与 Windows 端「一次登录，全软件生效」对齐。
+- 新增自检 `--xhs-selftest [样本目录]`（内置桌面 / 移动 SSR 夹具离线验证）与 `--xhs-url-test <链接> [cookie源] [输出目录] [画质]`（在线解析 + 下载）。
+
+### 修复
+- **小红书登录误判**：登录标记只认 `web_session`；游客也会下发的 `a1` / `gid` 不再算作已登录（避免登录窗口一打开就被自动判定成功并关闭）。
+- **小红书视频笔记封面被当图集**：仅在无视频流时才收集 `imageList` 为图文。
+
+### 验证
+- 离线自检 `--xhs-selftest`：桌面端 / 移动端夹具 + 3 份真实笔记样本（视频 3 路清晰度、视频 2 路清晰度、图文 8 图）解析全部通过。
+- 在线实测 `--xhs-url-test`：真实视频笔记（带 Cookie 与不带 Cookie 两条路径）解析并下载 5.1 MB MP4（ffprobe 校验 h264/aac 720x1280）；真实图文笔记下载 3 张 WebP 原图均校验为有效 RIFF/WEBP。
+- Bilibili `--test https://www.bilibili.com/video/BV1GJ411x7h7`：解析与 720P 下载成功（未登录提示 1080P 需 Cookie）。
+- Windows / macOS 工程均 0 警告 0 错误。
+
 ## v1.4.1 (2026-12-23)
 
 **主题：修复抖音关注列表同步 + 旧版自动更新误下 macOS 包**

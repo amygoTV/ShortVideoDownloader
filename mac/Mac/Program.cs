@@ -199,6 +199,28 @@ namespace VideoDownloader.Mac
                 failures.Add("Cookie 往返异常：" + ex.Message);
             }
 
+            // 3.5) 小红书 SSR 解析（与 Windows --xhs-selftest 同一份源码）+ 平台识别
+            try
+            {
+                const string html = "<script>window.__INITIAL_STATE__={\"note\":{\"firstNoteId\":\"66aa00000000000000000001\"," +
+                    "\"noteDetailMap\":{\"66aa00000000000000000001\":{\"note\":{\"noteId\":\"66aa00000000000000000001\"," +
+                    "\"title\":\"测试\",\"desc\":\"描述\",\"time\":1723000000000,\"unused\":undefined," +
+                    "\"user\":{\"nickname\":\"作者\"},\"video\":{\"media\":{\"stream\":{\"EF5\":[{\"masterUrl\":\"https://cdn.test/a.mp4\"," +
+                    "\"width\":1920,\"height\":1080,\"videoBitrate\":1000}]}}},\"imageList\":[],\"tags\":new Set([1])}}}}}</script>";
+                var media = XiaohongshuDownloader.ParseHtml(html, "https://www.xiaohongshu.com/explore/66aa00000000000000000001");
+                if (media == null || !media.IsVideo || media.Variants.Count != 1 || media.Variants[0].Height != 1080)
+                    failures.Add("小红书 SSR 解析失败");
+                if (YtDlpService.DetectPlatform("https://www.xiaohongshu.com/explore/x") != "xiaohongshu")
+                    failures.Add("小红书平台识别失败");
+                if (YtDlpService.DetectPlatform("https://www.bilibili.com/video/BV1xx411c7mD") != "bilibili")
+                    failures.Add("B 站平台识别失败");
+                Write("XHS ok variants=" + (media?.Variants.Count ?? 0));
+            }
+            catch (Exception ex)
+            {
+                failures.Add("小红书解析异常：" + ex.Message);
+            }
+
             // 4) 多语言词条可用
             try
             {

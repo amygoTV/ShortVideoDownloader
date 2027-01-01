@@ -116,6 +116,25 @@ internal static class Program
             return;
         }
 
+        // 小红书解析离线自检：--xhs-selftest [样本目录]
+        // 用内置 SSR 夹具验证双端结构；给了样本目录则额外解析目录里的真实 HTML。
+        if (args.Length >= 1 && args[0].Equals("--xhs-selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            var dir = args.Length >= 2 ? args[1] : null;
+            Environment.ExitCode = XiaohongshuSelfTest(dir);
+            return;
+        }
+
+        // 小红书在线自检：--xhs-url-test <链接> [cookie源] [输出目录] [画质]
+        if (args.Length >= 2 && args[0].Equals("--xhs-url-test", StringComparison.OrdinalIgnoreCase))
+        {
+            var cookie = args.Length >= 3 ? args[2] : "none";
+            var outDir = args.Length >= 4 ? args[3] : Path.Combine(Path.GetTempPath(), "svd-xhs-link");
+            var quality = args.Length >= 5 ? args[4] : "best";
+            Environment.ExitCode = Run(XiaohongshuUrlTestAsync(args[1], cookie, outDir, quality));
+            return;
+        }
+
         // 预置工具：VideoDownloader.exe --prepare-tools
         if (args.Any(a => string.Equals(a, "--prepare-tools", StringComparison.OrdinalIgnoreCase)))
         {
@@ -325,6 +344,182 @@ internal static class Program
         }
         catch (Exception ex) { Write("FAIL " + ex); return 1; }
     }
+
+    /// <summary>
+    /// 小红书解析离线自检：内置桌面端（noteDetailMap）与移动端（noteData）两份 SSR 夹具，
+    /// 覆盖 JS 语法清洗、视频流收集/排序/备用地址、图文原图收集、标题兜底与 URL 识别。
+    /// 传入样本目录时额外解析目录中的真实 HTML（人工回归用）。
+    /// </summary>
+    private static int XiaohongshuSelfTest(string samplesDir)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-xhs-selftest.log");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            File.WriteAllText(logPath, "");
+            var failures = new List<string>();
+
+            const string desktopHtml = "<html><body><script>window.__INITIAL_STATE__={" +
+                "\"note\":{\"firstNoteId\":\"66aa00000000000000000001\",\"noteDetailMap\":{\"66aa00000000000000000001\":{\"note\":{" +
+                "\"noteId\":\"66aa00000000000000000001\",\"title\":\"测试视频笔记\",\"desc\":\"第一行描述\\n第二行\"," +
+                "\"time\":1723000000000,\"unused\":undefined," +
+                "\"user\":{\"nickname\":\"测试作者\",\"userId\":\"u1\",\"avatar\":\"https://img.test/a.jpg\"}," +
+                "\"video\":{\"media\":{\"stream\":{" +
+                "\"EF4\":[{\"masterUrl\":\"https://cdn.test/720.mp4\",\"width\":1280,\"height\":720,\"videoBitrate\":2000000,\"videoDuration\":15000}]," +
+                "\"EF5\":[{\"masterUrl\":\"https://cdn.test/1080.mp4\",\"backupUrls\":[\"https://b1.test/1080.mp4\"],\"width\":1920,\"height\":1080,\"videoBitrate\":4000000,\"videoCodec\":\"h264\",\"videoDuration\":15000}]" +
+                "}}},\"imageList\":[{\"urlDefault\":\"https://img.test/cover.jpg\"}],\"tags\":new Set([1,2])" +
+                "}}}}}</script></body></html>";
+
+            const string mobileHtml = "<html><body><script>window.__INITIAL_STATE__={" +
+                "\"noteData\":{\"data\":{\"noteData\":{" +
+                "\"noteId\":\"66bb00000000000000000002\",\"title\":\"\",\"desc\":\"图文第一行\\n更多\"," +
+                "\"time\":1723000001000,\"video\":undefined," +
+                "\"user\":{\"nickName\":\"手机作者\",\"userId\":\"u2\",\"avatar\":\"https://img.test/b.jpg\"}," +
+                "\"imageList\":[{\"urlDefault\":\"https://img.test/1.jpg\"},{\"urlDefault\":\"https://img.test/2.jpg\"}]" +
+                "}}}}</script></body></html>";
+
+            Write("URLCHECK " +
+                  $"xhs={XiaohongshuDownloader.IsXiaohongshuUrl("https://www.xiaohongshu.com/explore/66aa00000000000000000001")} " +
+                  $"short={XiaohongshuDownloader.IsXiaohongshuUrl("http://xhslink.com/a/abcd")} " +
+                  $"other={XiaohongshuDownloader.IsXiaohongshuUrl("https://www.douyin.com/video/123")}");
+            if (!XiaohongshuDownloader.IsXiaohongshuUrl("https://www.xiaohongshu.com/explore/66aa00000000000000000001"))
+                failures.Add("IsXiaohongshuUrl 未识别 explore 链接");
+            if (!XiaohongshuDownloader.IsXiaohongshuUrl("http://xhslink.com/a/abcd"))
+                failures.Add("IsXiaohongshuUrl 未识别 xhslink 短链");
+            if (XiaohongshuDownloader.IsXiaohongshuUrl("https://www.douyin.com/video/123"))
+                failures.Add("IsXiaohongshuUrl 误判抖音链接");
+            if (XiaohongshuDownloader.ExtractNoteId("https://www.xiaohongshu.com/discovery/item/66aa00000000000000000001?xsec_token=x")
+                != "66aa00000000000000000001")
+                failures.Add("ExtractNoteId 解析失败");
+
+            var desktop = XiaohongshuDownloader.ParseHtml(desktopHtml, "https://www.xiaohongshu.com/explore/66aa00000000000000000001");
+            if (desktop == null)
+            {
+                failures.Add("桌面端 SSR 解析失败（返回 null）");
+            }
+            else
+            {
+                Write($"DESKTOP id={desktop.Id} title={desktop.Title} author={desktop.Author} " +
+                      $"video={desktop.IsVideo} variants={desktop.Variants.Count} images={desktop.Images.Count} " +
+                      $"published={desktop.PublishedAt:yyyy-MM-dd}");
+                foreach (var v in desktop.Variants) Write($"  VARIANT {v.Width}x{v.Height} br={v.Bitrate} alt={v.AltUrls.Count} {v.Url}");
+                if (desktop.Id != "66aa00000000000000000001") failures.Add("桌面端 noteId 错误");
+                if (!desktop.IsVideo) failures.Add("桌面端应判定为视频笔记");
+                if (desktop.Title != "测试视频笔记") failures.Add("桌面端标题错误");
+                if (desktop.Author != "测试作者") failures.Add("桌面端作者错误");
+                if (desktop.Variants.Count != 2) failures.Add("桌面端视频源数量应为 2，实际 " + desktop.Variants.Count);
+                else
+                {
+                    if (desktop.Variants[0].Height != 1080) failures.Add("桌面端首个视频源应是最高的 1080P");
+                    if (!desktop.Variants[0].AltUrls.Contains("https://b1.test/1080.mp4"))
+                        failures.Add("桌面端备用地址未收集");
+                }
+                if (desktop.Images.Count != 0) failures.Add("视频笔记不应把封面当图集");
+                if (desktop.PublishedAt == null || desktop.PublishedAt.Value.Year != 2024)
+                    failures.Add("桌面端发布时间解析错误");
+                if (desktop.DurationSeconds < 14 || desktop.DurationSeconds > 16)
+                    failures.Add("桌面端时长解析错误：" + desktop.DurationSeconds);
+
+                var item = new DownloadItem { Url = "https://www.xiaohongshu.com/explore/66aa00000000000000000001" };
+                XiaohongshuDownloader.Apply(item, desktop);
+                if (item.Platform != "xiaohongshu" || item.MediaType != "video" || item.Variants.Count != 2)
+                    failures.Add("Apply 回写条目失败");
+                var back = XiaohongshuDownloader.ToMedia(item);
+                if (back == null || !back.IsVideo || back.Variants.Count != 2)
+                    failures.Add("ToMedia 还原失败");
+            }
+
+            var mobile = XiaohongshuDownloader.ParseHtml(mobileHtml, "https://www.xiaohongshu.com/discovery/item/66bb00000000000000000002");
+            if (mobile == null)
+            {
+                failures.Add("移动端 SSR 解析失败（返回 null）");
+            }
+            else
+            {
+                Write($"MOBILE id={mobile.Id} title={mobile.Title} author={mobile.Author} " +
+                      $"video={mobile.IsVideo} images={mobile.Images.Count}");
+                if (mobile.Id != "66bb00000000000000000002") failures.Add("移动端 noteId 错误");
+                if (mobile.IsVideo) failures.Add("移动端图文笔记被误判为视频");
+                if (mobile.Images.Count != 2) failures.Add("移动端图文应收集 2 张图，实际 " + mobile.Images.Count);
+                if (mobile.Author != "手机作者") failures.Add("移动端作者错误");
+                if (mobile.Title != "图文第一行") failures.Add("标题兜底应取描述第一行，实际：" + mobile.Title);
+                var item = new DownloadItem { Url = "https://www.xiaohongshu.com/discovery/item/66bb00000000000000000002" };
+                XiaohongshuDownloader.Apply(item, mobile);
+                if (item.MediaType != "images" || item.Images.Count != 2) failures.Add("图文 Apply 回写失败");
+            }
+
+            // 可选：解析真实样本目录（人工回归）
+            if (!string.IsNullOrWhiteSpace(samplesDir) && Directory.Exists(samplesDir))
+            {
+                foreach (var file in Directory.EnumerateFiles(samplesDir, "*.html").OrderBy(f => f))
+                {
+                    var name = Path.GetFileName(file);
+                    if (name.IndexOf("xhs", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    try
+                    {
+                        var html = File.ReadAllText(file);
+                        var m = XiaohongshuDownloader.ParseHtml(html, "https://www.xiaohongshu.com/explore/000000000000000000000000");
+                        Write($"SAMPLE {name} -> " + (m == null
+                            ? "null"
+                            : $"id={m.Id} video={m.IsVideo} variants={m.Variants.Count} images={m.Images.Count} title={m.Title}"));
+                    }
+                    catch (Exception ex) { Write($"SAMPLE {name} ERROR {ex.Message}"); }
+                }
+            }
+
+            Write(failures.Count == 0 ? "OK" : "FAIL " + string.Join(" | ", failures));
+            return failures.Count == 0 ? 0 : 1;
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    /// <summary>小红书在线自检：解析 + 下载（视频或图文）一条真实链接。</summary>
+    private static async Task<int> XiaohongshuUrlTestAsync(
+        string url, string cookieSource, string outDir, string quality)
+    {
+        var logPath = Path.Combine(Path.GetTempPath(), "svd-xhs-url-test.log");
+        void Write(string s) { try { File.AppendAllText(logPath, s + Environment.NewLine); } catch { } }
+        try
+        {
+            File.WriteAllText(logPath, "");
+            Write("URL " + url + " cookie=" + cookieSource + " quality=" + quality);
+            var media = await XiaohongshuDownloader.ResolveAsync(url, cookieSource, CancellationToken.None);
+            Write($"MEDIA id={media.Id} video={media.IsVideo} author={media.Author} published={media.PublishedAt:yyyy-MM-dd} " +
+                  $"title={media.Title}");
+            foreach (var v in media.Variants)
+                Write($"  VARIANT {v.Width}x{v.Height} br={v.Bitrate} alt={v.AltUrls.Count} {ShortenUrl(v.Url)}");
+            Write($"  IMAGES {media.Images.Count}");
+
+            Directory.CreateDirectory(outDir);
+            var progress = new Progress<DownloadProgress>(p => { });
+            var log = new SyncProgress<string>(m => Write("LOG " + m));
+            var ffmpeg = new ToolBootstrapper().FfmpegPath;
+            if (media.IsVideo)
+            {
+                var ext = quality == "audio" ? "mp3" : "mp4";
+                var target = Path.Combine(outDir, "xhs-" + media.Id + "." + ext);
+                if (File.Exists(target)) File.Delete(target);
+                await XiaohongshuDownloader.DownloadVideoAsync(
+                    media, quality, target, progress, log, CancellationToken.None, ffmpeg);
+                Write($"FILE {target} {new FileInfo(target).Length:N0} bytes");
+                return new FileInfo(target).Length > 1024 ? 0 : 1;
+            }
+            else
+            {
+                var targetDir = Path.Combine(outDir, "xhs-" + media.Id);
+                if (Directory.Exists(targetDir)) Directory.Delete(targetDir, true);
+                await XiaohongshuDownloader.DownloadImagesAsync(
+                    media, targetDir, progress, log, CancellationToken.None);
+                var files = Directory.GetFiles(targetDir);
+                foreach (var f in files) Write($"FILE {f} {new FileInfo(f).Length:N0} bytes");
+                return files.Length == media.Images.Count && files.All(f => new FileInfo(f).Length > 256) ? 0 : 1;
+            }
+        }
+        catch (Exception ex) { Write("FAIL " + ex); return 1; }
+    }
+
+    private static string ShortenUrl(string url)
+        => string.IsNullOrEmpty(url) || url.Length <= 80 ? url : url.Substring(0, 80) + "...";
 
     /// <summary>
     /// 多语言切换 GUI 级自检（v1.2.1）：

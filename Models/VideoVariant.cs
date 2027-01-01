@@ -9,6 +9,8 @@ public sealed class VideoVariant
 {
     public string Gear { get; init; } = "";
     public string Url { get; init; } = "";
+    /// <summary>备用地址（例如小红书 CDN 的 backupUrls），主地址失败时依次重试。</summary>
+    public List<string> AltUrls { get; init; } = new List<string>();
     public long Bitrate { get; init; }
     public int Width { get; init; }
     public int Height { get; init; }

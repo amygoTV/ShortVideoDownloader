@@ -248,17 +248,22 @@ namespace VideoDownloader.Mac.Views
 
         private void FillCookieOptions()
         {
-            // macOS 上 Cookie 源：Safari / Chrome / Firefox（yt-dlp 原生支持）
+            // macOS 上 Cookie 源：全局 Cookie 罐（平台页登录/导入/刷新后生成）/ Safari / Chrome / Firefox / cookies.txt
             _cookieBox.ItemsSource = new[]
             {
                 new ComboItem("不读取 Cookie", "none"),
+                new ComboItem("已登录的全局 Cookie", "all"),
                 new ComboItem("从 Safari 读取", "safari"),
                 new ComboItem("从 Chrome 读取", "chrome"),
                 new ComboItem("从 Firefox 读取", "firefox"),
                 new ComboItem("cookies.txt 文件", "file")
             };
-            _cookieBox.SelectedIndex = 0;
+            // 平台页登录过 → 默认直接用全局 Cookie 罐（"一次登录，全软件生效"）；否则不读取。
+            _cookieBox.SelectedIndex = File.Exists(GlobalCookiePath) ? 1 : 0;
         }
+
+        private static string GlobalCookiePath
+            => Path.Combine(LoginStateStore.CookiesDir, "all-cookies.txt");
 
         private Control BuildQueueRow(DownloadItem item)
         {
@@ -418,6 +423,17 @@ namespace VideoDownloader.Mac.Views
                     SetStatus("正在解析：" + line);
                     try
                     {
+                        if (YtDlpService.DetectPlatform(line) == "xiaohongshu" ||
+                            XiaohongshuDownloader.IsXiaohongshuUrl(line))
+                        {
+                            // 小红书没有 yt-dlp 提取器：走内置 SSR 解析器。
+                            var media = await XiaohongshuDownloader.ResolveAsync(line, cookieSource, CancellationToken.None);
+                            var xhs = new DownloadItem { Url = line, Status = "等待" };
+                            XiaohongshuDownloader.Apply(xhs, media);
+                            _queue.Add(xhs);
+                            continue;
+                        }
+
                         var info = await _service.GetInfoAsync(line, cookieSource, CancellationToken.None);
                         _queue.Add(ToItem(info, line));
                     }
@@ -477,14 +493,42 @@ namespace VideoDownloader.Mac.Views
                         var relative = YtDlpService.BuildRelativePath(
                             item.Author, item.Title, item.VideoId, item.Published);
                         var quality = _itemQuality.TryGetValue(item, out var q) ? q : defaultQuality;
-
-                        await _service.DownloadAsync(
-                            item.Url, folder, quality, cookieSource,
-                            new Progress<DownloadProgress>(p => OnProgress(item, p)),
-                            log, _cts.Token, relative);
-
                         var ext = quality == "audio" ? "mp3" : "mp4";
-                        item.FilePath = Path.Combine(folder, relative.Replace("%(ext)s", ext));
+
+                        if (item.Platform == "xiaohongshu")
+                        {
+                            var media = XiaohongshuDownloader.ToMedia(item);
+                            if (media.IsVideo)
+                            {
+                                var target = Path.Combine(folder, relative.Replace("%(ext)s", ext));
+                                await XiaohongshuDownloader.DownloadVideoAsync(
+                                    media, quality, target,
+                                    new Progress<DownloadProgress>(p => OnProgress(item, p)),
+                                    log, _cts.Token, _service.Tools.FfmpegPath);
+                                item.FilePath = target;
+                            }
+                            else
+                            {
+                                var folderRel = YtDlpService.BuildRelativeFolder(
+                                    item.Author, item.Title, item.VideoId, item.Published);
+                                var targetDir = Path.Combine(folder, folderRel);
+                                await XiaohongshuDownloader.DownloadImagesAsync(
+                                    media, targetDir,
+                                    new Progress<DownloadProgress>(p => OnProgress(item, p)),
+                                    log, _cts.Token);
+                                item.FilePath = targetDir;
+                            }
+                        }
+                        else
+                        {
+                            await _service.DownloadAsync(
+                                item.Url, folder, quality, cookieSource,
+                                new Progress<DownloadProgress>(p => OnProgress(item, p)),
+                                log, _cts.Token, relative);
+
+                            item.FilePath = Path.Combine(folder, relative.Replace("%(ext)s", ext));
+                        }
+
                         item.Status = "完成";
                         item.Progress = 100;
 
@@ -576,6 +620,11 @@ namespace VideoDownloader.Mac.Views
         {
             var tag = SelectedTag(_cookieBox);
             if (tag == "none") return "none";
+            if (tag == "all")
+            {
+                var all = GlobalCookiePath;
+                return File.Exists(all) ? "file:" + all : "none";
+            }
             if (tag == "file")
             {
                 var path = AppSettings.CookieFile;

@@ -823,6 +823,26 @@ public sealed partial class UiMainForm : Form
             if (item.Platform == "douyin") continue;
             if (!string.IsNullOrWhiteSpace(item.VideoId) && !string.IsNullOrWhiteSpace(item.Title)) continue;
 
+            // 小红书没有 yt-dlp 提取器：走内置 SSR 解析器（视频直链 + 图文原图）。
+            if (item.Platform == "xiaohongshu" || XiaohongshuDownloader.IsXiaohongshuUrl(item.Url))
+            {
+                StatusText.Text = string.Format(L10n.T("status.readingInfo"), i + 1, items.Count);
+                try
+                {
+                    var media = await XiaohongshuDownloader.ResolveAsync(item.Url, CurrentCookieSource(), ct);
+                    XiaohongshuDownloader.Apply(item, media);
+                    if (!string.IsNullOrWhiteSpace(item.VideoId) && _history.Contains("xiaohongshu", item.VideoId))
+                        item.Status = "等待（已下载过）";
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    Log($"读取失败（{item.Url}）：{ex.Message}");
+                    item.Status = "信息读取失败";
+                }
+                continue;
+            }
+
             StatusText.Text = string.Format(L10n.T("status.readingInfo"), i + 1, items.Count);
             try
             {

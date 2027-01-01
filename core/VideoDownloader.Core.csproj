@@ -19,9 +19,9 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>VideoDownloader</RootNamespace>
     <AssemblyName>VideoDownloader.Core</AssemblyName>
-    <Version>1.4.0</Version>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
-    <FileVersion>1.4.0.0</FileVersion>
+    <Version>1.5.0</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <NoWarn>8632;CS8632</NoWarn>
     <!-- 核心库不产出可执行文件 -->
@@ -50,6 +50,7 @@
     <Compile Include="..\Services\DouyinAwemeParser.cs" LinkBase="Services" />
     <Compile Include="..\Services\DouyinFollowingParser.cs" LinkBase="Services" />
     <Compile Include="..\Services\DouyinDownloader.cs" LinkBase="Services" />
+    <Compile Include="..\Services\XiaohongshuDownloader.cs" LinkBase="Services" />
     <Compile Include="..\Services\DownloadManager.cs" LinkBase="Services" />
     <Compile Include="..\Services\FollowingStore.cs" LinkBase="Services" />
     <Compile Include="..\Services\HistoryStore.cs" LinkBase="Services" />

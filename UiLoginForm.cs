@@ -90,7 +90,7 @@ public sealed class UiLoginForm : Form
         {
             Key = "xiaohongshu", Name = "小红书", Url = "https://www.xiaohongshu.com/",
             Domains = new[] { ".xiaohongshu.com" },
-            Markers = new[] { "web_session", "a1", "gid" },
+            Markers = new[] { "web_session" },
             Brand = Color.FromArgb(0xFF, 0x24, 0x44), Glyph = "红书",
             Tip = "扫码登录小红书"
         },

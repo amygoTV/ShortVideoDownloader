@@ -83,7 +83,7 @@ jobs:
           EXE="bin/Release/net48/VideoDownloader.exe"
           # --update-selftest 要求线上版本 == 本地版本，必须等 Release 发布后再跑。
           for t in --version --lang-selftest --lang-pages-selftest \
-                   --mdi-selftest --cookie-selftest --following-test; do
+                   --mdi-selftest --cookie-selftest --following-test --xhs-selftest; do
             echo "=== $t ==="
             "$EXE" "$t"
             code=$?

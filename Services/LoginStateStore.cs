@@ -24,7 +24,8 @@ namespace VideoDownloader.Services
                 { "youtube",  new[] { "LOGIN_INFO", "SAPISID", "HSID", "SID", "SSID" } },
                 { "x",        new[] { "auth_token", "ct0" } },
                 { "tiktok",   new[] { "sessionid", "sessionid_ss", "tt_csrf_token" } },
-                { "xiaohongshu", new[] { "web_session", "a1", "gid" } },
+                // 小红书：a1 / gid 是游客也会有的指纹 Cookie，只有 web_session 才代表已登录
+                { "xiaohongshu", new[] { "web_session" } },
                 // 网页版没有稳定的登录标记 Cookie，文件含有效条目即视为已登录
                 { "telegram", new string[0] },
             };

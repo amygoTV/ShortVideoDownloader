@@ -16,14 +16,14 @@ namespace VideoDownloader.Services
     public static class AppVersion
     {
         /// <summary>当前语义化版本。发布时递增：修复=补丁号，功能=次版本号，架构=主版本号。</summary>
-        public const string Version = "1.4.1";
+        public const string Version = "1.5.0";
 
         /// <summary>本版发布日期（yyyy-MM-dd）。</summary>
-        public const string Released = "2026-12-23";
+        public const string Released = "2027-01-01";
 
         /// <summary>本版一句话摘要，用于 --version 与关于界面。</summary>
         public const string Summary =
-            "修复抖音新版个人主页导致关注列表同步为 0/1 人：入口改为点击「关注 N」统计块并加就绪判定与防误覆盖保护；修复 Windows 旧版自动更新误下载 macOS 包；修复 dist 产物污染 Windows 编译。";
+            "新增小红书与 Bilibili 登录 + 下载：小红书内置 SSR 解析（视频无水印直链 / 图文原图，支持 xhslink 短链、视频备用地址与断点续传）；Bilibili 走 yt-dlp 全链路，登录后解锁 1080P 高清；macOS 首页默认使用平台页登录的全局 Cookie。";
 
         public static string Display => "v" + Version;
 
@@ -69,6 +69,12 @@ namespace VideoDownloader.Services
         /// <summary>找不到日志文件时的兜底内容，保证"更新日志"入口永远有东西可看。</summary>
         public const string FallbackChangelog =
             "# 更新日志\n\n" +
+            "## v1.5.0 (2027-01-01)\n" +
+            "- 新增小红书登录 + 下载：内置 SSR 解析器（yt-dlp 无小红书提取器），支持视频笔记无水印直链（多清晰度 / 备用 CDN / 断点续传 / 仅音频）与图文笔记原图整组下载（01.jpg…），兼容 xhslink 短链、桌面端与移动端两种数据结构，桌面 UA 被跳登录时自动回退移动 UA。\n" +
+            "- 新增 Bilibili 登录 + 下载：沿用 yt-dlp 完整提取链路（视频 / 合集 / UP 主主页），登录 Cookie（SESSDATA 等）解锁 1080P 高清。\n" +
+            "- 修复小红书登录判定：只认 `web_session`，不再把游客也有的 `a1` / `gid` 误判为已登录。\n" +
+            "- macOS 首页 Cookie 源新增「已登录的全局 Cookie」并作为登录后的默认项，与 Windows 端「一次登录，全软件生效」对齐。\n" +
+            "- 新增 `--xhs-selftest`（离线解析夹具）与 `--xhs-url-test`（在线解析 + 下载自检）。\n\n" +
             "## v1.4.1 (2026-12-23)\n" +
             "- 修复关注列表同步：抖音 2026 新版个人主页移除了 `showTab=follow` 标签页，入口改为点击主页「关注 N」统计块（`data-e2e=user-info-follow`），并等待关注数渲染后再点击；滚动分页与 DOM 兜底同步增强。\n" +
             "- 新增防误覆盖保护：未捕获到关注列表接口响应时禁止保存残缺结果，避免把已有博主误标「已取关」。\n" +
