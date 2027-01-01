@@ -1190,11 +1190,15 @@ internal static class Program
                 Write($"NOTE {note}");
                 Write($"ACTION {action}");
 
+                // 只断言「布局无重叠 / 无裁切」；窗口实际宽度会随 CI runner 的字体与 DPI 缩放
+                // （CI 上 minimum 外框 1040 → client 1028），不能对 ClientRectangle.Width 硬编码 1040。
                 var ok = status.Top >= panel.Top && status.Bottom <= panel.Bottom &&
                          note.Top >= status.Bottom - 1 && note.Bottom <= action.Top + 1 &&
                          action.Top >= note.Bottom - 1 && action.Bottom <= panel.Bottom &&
+                         status.Right <= panel.Right + 1 && note.Right <= panel.Right + 1 &&
+                         action.Right <= panel.Right + 1 &&
                          note.Height >= 24 && action.Height >= 24 && status.Height >= 18 &&
-                         form.ClientRectangle.Width >= 1040;
+                         panel.Width >= 900;
                 Write(ok ? "OK" : "FAIL");
                 if (!string.IsNullOrWhiteSpace(shotPath))
                 {
