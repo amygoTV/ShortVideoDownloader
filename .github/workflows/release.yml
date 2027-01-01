@@ -217,18 +217,24 @@ jobs:
           name: win-x64
           path: win-artifact
 
+      - name: Extract Windows artifact
+        # windows-latest 的 Git Bash 不保证带 unzip（v1.5.0 verify 曾因此 4 秒失败），
+        # 解压改用 PowerShell 自带的 Expand-Archive。
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem win-artifact -Filter *.zip | Select-Object -First 1
+          if (-not $zip) { throw "No Windows zip artifact found" }
+          Expand-Archive -Path $zip.FullName -DestinationPath win -Force
+          $exe = "win/VideoDownloader.exe"
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          Get-Item $exe | Select-Object Name, Length
+
       - name: Extract and verify updater
         # 与 Windows 自检同理：WinExe 在 PowerShell 下 $LASTEXITCODE 不可靠。
         shell: bash
         run: |
           set -u
-          ZIP=$(ls win-artifact/*.zip 2>/dev/null | head -1)
-          if [ -z "$ZIP" ]; then echo "::error::No Windows zip artifact found"; exit 1; fi
-          mkdir -p win
-          unzip -oq "$ZIP" -d win
           EXE="win/VideoDownloader.exe"
-          if [ ! -f "$EXE" ]; then echo "::error::Missing $EXE"; exit 1; fi
-
           for i in 1 2 3; do
             echo "=== update-selftest attempt $i ==="
             "$EXE" --update-selftest
